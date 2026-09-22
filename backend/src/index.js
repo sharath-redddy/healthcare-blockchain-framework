@@ -1,6 +1,23 @@
-// Module 2: User & Role Management
-// Starts the backend HTTP server. See src/server.js for routing and
-// src/routes/userRoutes.js for the actual role/user logic.
+// Load environment variables from .env if present
+const fs = require('fs');
+const path = require('path');
+const envPath = path.join(__dirname, '../.env');
+if (fs.existsSync(envPath)) {
+  const lines = fs.readFileSync(envPath, 'utf8').split('\n');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed && !trimmed.startsWith('#')) {
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx !== -1) {
+        const key = trimmed.slice(0, eqIdx).trim();
+        const val = trimmed.slice(eqIdx + 1).trim();
+        if (!process.env[key] && val) {
+          process.env[key] = val;
+        }
+      }
+    }
+  }
+}
 
 const { createServer } = require('./server');
 
@@ -12,5 +29,5 @@ server.listen(PORT, () => {
   console.log('Module 2: User & Role Management endpoints:');
   console.log('  GET  /api/roles   - list supported roles');
   console.log('  POST /api/users   - register a user with a role');
-  console.log('  GET  /api/users   - list registered users (in-memory, resets on restart)');
+  console.log('  GET  /api/users   - list registered users (persistent SQLite storage)');
 });

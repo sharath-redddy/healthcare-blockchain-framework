@@ -1810,3 +1810,1963 @@
   padding: 1.75rem;
   box-shadow: var(--shadow-card);
 }
+
+/* =========================================================
+   Module 16: Authentication & Identity UI Styles
+   ========================================================= */
+
+.auth-nav-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0.65rem;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.auth-nav-user-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.auth-nav-name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(135deg, rgba(240, 253, 244, 0.95), rgba(220, 252, 231, 0.95));
+  border: 1px solid #86efac;
+  border-radius: var(--radius-lg);
+  padding: 0.75rem 1.25rem;
+  margin-bottom: 1.5rem;
+  box-shadow: 0 2px 10px rgba(34, 197, 94, 0.1);
+  font-size: 0.88rem;
+  color: #166534;
+}
+
+.auth-banner-status {
+  font-weight: 500;
+}
+
+.auth-banner-session {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+}
+
+.auth-modal-card {
+  max-width: 480px;
+  width: 90%;
+  background: #ffffff;
+  border-radius: var(--radius-xl);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-subtle);
+  padding: 1.75rem;
+  position: relative;
+  z-index: 1001;
+}
+
+.auth-brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.25rem 0 1rem;
+  background: #f1f5f9;
+  padding: 0.25rem;
+  border-radius: var(--radius-md);
+}
+
+.auth-tab-btn {
+  flex: 1;
+  padding: 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-base);
+}
+
+.auth-tab-btn.active {
+  background: #ffffff;
+  color: var(--color-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.auth-alert {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md);
+  font-size: 0.86rem;
+  margin-bottom: 1rem;
+  line-height: 1.4;
+}
+
+.auth-alert-error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+}
+
+.auth-alert-success {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #15803d;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.label-with-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.auth-link-btn {
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 2.75rem;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 0.5rem;
+  background: none;
+  border: none;
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  color: var(--text-muted);
+}
+
+.auth-submit-btn {
+  width: 100%;
+  padding: 0.75rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-top: 0.5rem;
+}
+
+/* =========================================================
+   Professional Role-Based Healthcare Portal Styling
+   ========================================================= */
+
+/* --- 1. Landing Hero & Portal Selection --- */
+.landing-portal-container {
+  display: flex;
+  flex-direction: column;
+  gap: 3rem;
+  padding: 1rem 0 3rem;
+}
+
+.landing-hero {
+  text-align: center;
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.landing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 0.35rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.badge-pulse {
+  width: 8px;
+  height: 8px;
+  background: #2563eb;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+
+.landing-title {
+  font-size: 2.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.landing-subtitle {
+  font-size: 1.12rem;
+  color: #475569;
+  line-height: 1.6;
+  max-width: 780px;
+  margin: 0;
+}
+
+.security-badges-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.security-badge-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  text-align: left;
+}
+
+.security-badge-item .badge-icon {
+  font-size: 1.5rem;
+}
+
+.security-badge-item strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+
+.security-badge-item span {
+  display: block;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+/* --- Role Selection Section --- */
+.portal-selection-section {
+  text-align: center;
+}
+
+.section-heading {
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.5rem;
+}
+
+.section-subheading {
+  font-size: 1rem;
+  color: #64748b;
+  margin: 0 0 2.25rem;
+}
+
+/* 3-Column Responsive Grid */
+.role-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.75rem;
+  text-align: left;
+}
+
+.role-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 2rem 1.75rem;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease-in-out;
+  cursor: pointer;
+  position: relative;
+}
+
+.role-card:hover {
+  transform: translateY(-4px);
+  border-color: #93c5fd;
+  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.1);
+}
+
+.role-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.role-icon-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+}
+
+.patient-icon {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.doctor-icon {
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+}
+
+.admin-icon {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+}
+
+.role-card-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.role-card-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.5rem;
+}
+
+.role-card-desc {
+  font-size: 0.92rem;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0 0 1.5rem;
+  flex-grow: 0;
+}
+
+.role-card-features {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex-grow: 1;
+}
+
+.role-card-features li {
+  font-size: 0.85rem;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.role-card-btn {
+  width: 100%;
+  padding: 0.8rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
+/* --- 2. Role Selection View (/portal/:role) --- */
+.role-selection-view {
+  display: flex;
+  justify-content: center;
+  padding: 2.5rem 1rem;
+}
+
+.role-selection-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 2.75rem 2.25rem;
+  max-width: 540px;
+  width: 100%;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+}
+
+.back-link-btn {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition: color 0.15s ease;
+}
+
+.back-link-btn:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.role-selection-header {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.role-selection-icon {
+  font-size: 3rem;
+  margin-bottom: 0.75rem;
+}
+
+.role-selection-tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #eff6ff;
+  color: #2563eb;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  margin-bottom: 0.75rem;
+}
+
+.role-selection-title {
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.5rem;
+}
+
+.role-selection-subtitle {
+  font-size: 1rem;
+  color: #64748b;
+  margin: 0;
+}
+
+.role-selection-desc {
+  font-size: 0.92rem;
+  color: #475569;
+  line-height: 1.6;
+  text-align: center;
+  margin: 0 0 2rem;
+  background: #f8fafc;
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid #f1f5f9;
+}
+
+.role-selection-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.full-width-btn {
+  width: 100%;
+}
+
+/* --- 3. Role Authentication & Portal Selection (Enterprise Healthcare Security) --- */
+
+@keyframes auth-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes authFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Split-screen layout */
+.role-auth-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 2.75rem;
+  max-width: 1160px;
+  margin: 2.5rem auto 4.5rem;
+  padding: 0 1.5rem;
+  align-items: start;
+  animation: authFadeIn 0.35s ease-out;
+}
+
+/* Left Hero Sidebar */
+.auth-hero-sidebar {
+  position: relative;
+  background: linear-gradient(155deg, #ffffff 0%, #f0fdfa 45%, #e0f2fe 100%);
+  border: 1px solid #ccfbf1;
+  border-radius: 24px;
+  padding: 2.5rem 2.25rem;
+  box-shadow: 0 20px 40px -15px rgba(13, 148, 136, 0.08), 0 0 0 1px rgba(204, 251, 241, 0.6);
+  overflow: hidden;
+}
+
+.auth-hero-sidebar.role-patient {
+  background: linear-gradient(155deg, #ffffff 0%, #f0fdfa 45%, #e0f2fe 100%);
+  border-color: #bae6fd;
+}
+
+.auth-hero-sidebar.role-doctor {
+  background: linear-gradient(155deg, #ffffff 0%, #ecfdf5 45%, #f0fdf4 100%);
+  border-color: #a7f3d0;
+}
+
+.auth-hero-sidebar.role-admin {
+  background: linear-gradient(155deg, #ffffff 0%, #f1f5f9 45%, #e2e8f0 100%);
+  border-color: #cbd5e1;
+}
+
+.sidebar-backdrop-glow {
+  position: absolute;
+  top: -80px;
+  right: -80px;
+  width: 220px;
+  height: 220px;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.12) 0%, rgba(255, 255, 255, 0) 70%);
+  pointer-events: none;
+}
+
+.auth-nav-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  padding: 0.45rem 0.95rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-bottom: 2rem;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.auth-nav-back-btn:hover {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  transform: translateX(-3px);
+}
+
+.sidebar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(13, 148, 136, 0.1);
+  color: #0f766e;
+  border: 1px solid rgba(13, 148, 136, 0.22);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.3rem 0.8rem;
+  border-radius: 9999px;
+  margin-bottom: 1rem;
+}
+
+.sidebar-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0d9488;
+}
+
+.sidebar-hero-title {
+  font-size: 1.95rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+  margin: 0 0 0.85rem;
+  letter-spacing: -0.025em;
+}
+
+.sidebar-hero-desc {
+  font-size: 0.94rem;
+  color: #475569;
+  line-height: 1.6;
+  margin: 0 0 2rem;
+}
+
+.sidebar-highlights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-bottom: 2.25rem;
+}
+
+.sidebar-highlight-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.95rem;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 14px;
+  padding: 0.85rem 1.1rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.sidebar-highlight-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.04);
+  border-color: #99f6e4;
+}
+
+.highlight-icon-wrap {
+  font-size: 1.3rem;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+.highlight-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.2rem;
+}
+
+.highlight-text {
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.sidebar-system-status {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+
+.status-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: #334155;
+  margin-bottom: 0.75rem;
+}
+
+.status-indicator-dot.online {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.status-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.status-pill {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+/* Right Auth Form Container & Card */
+.auth-form-container {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-card-wrapper {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 2.75rem 2.5rem;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(226, 232, 240, 0.8);
+  width: 100%;
+}
+
+/* Logo / Brand Header */
+.auth-card-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.brand-icon-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0d9488, #0284c7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(13, 148, 136, 0.25);
+  flex-shrink: 0;
+}
+
+.brand-text-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-product-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.brand-product-subtitle {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Role Identity Banner */
+.auth-role-identity-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-radius: 14px;
+  padding: 0.95rem 1.15rem;
+  margin-bottom: 1.5rem;
+}
+
+.auth-role-identity-banner.role-patient {
+  background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 100%);
+  border: 1px solid #bae6fd;
+}
+
+.auth-role-identity-banner.role-doctor {
+  background: linear-gradient(135deg, #f0fdf4 0%, #f8fafc 100%);
+  border: 1px solid #a7f3d0;
+}
+
+.auth-role-identity-banner.role-admin {
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid #cbd5e1;
+}
+
+.role-identity-icon-box {
+  font-size: 1.95rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.role-identity-name {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.15rem;
+}
+
+.role-identity-tagline {
+  font-size: 0.82rem;
+  color: #64748b;
+  margin: 0;
+  font-weight: 500;
+}
+
+/* Tabs */
+.auth-mode-tabs {
+  display: flex;
+  gap: 0.35rem;
+  background: #f1f5f9;
+  padding: 0.3rem;
+  border-radius: 12px;
+  margin-bottom: 1.75rem;
+  border: 1px solid #e2e8f0;
+}
+
+.auth-mode-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #64748b;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+
+.auth-mode-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.auth-tab-disabled-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+  padding: 0.65rem 0.85rem;
+  background: rgba(241, 245, 249, 0.6);
+  border-radius: 9px;
+}
+
+/* Alert Banners */
+.auth-message-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  margin-bottom: 1.25rem;
+}
+
+.auth-message-alert.error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.auth-message-alert.success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+/* Interactive Forms & Inputs */
+.auth-interactive-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.auth-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.auth-field-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.label-with-aside {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.auth-inline-action-btn {
+  background: transparent;
+  border: none;
+  color: #0d9488;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s ease;
+}
+
+.auth-inline-action-btn:hover {
+  color: #0f766e;
+  text-decoration: underline;
+}
+
+.auth-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-affix-icon {
+  position: absolute;
+  left: 1rem;
+  font-size: 1rem;
+  color: #94a3b8;
+  pointer-events: none;
+  user-select: none;
+}
+
+.auth-text-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 2.75rem 0 2.75rem;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  font-size: 0.94rem;
+  color: #0f172a;
+  background: #ffffff;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  outline: none;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.auth-text-input:focus {
+  border-color: #0d9488;
+  box-shadow: 0 0 0 3.5px rgba(13, 148, 136, 0.15);
+}
+
+.auth-text-input::placeholder {
+  color: #94a3b8;
+}
+
+.input-visibility-toggle {
+  position: absolute;
+  right: 0.75rem;
+  background: transparent;
+  border: none;
+  font-size: 1.15rem;
+  cursor: pointer;
+  padding: 0.35rem;
+  color: #64748b;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.input-visibility-toggle:hover {
+  background: #f1f5f9;
+}
+
+/* Locked Role Card */
+.auth-locked-role-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.75rem 0.95rem;
+}
+
+.locked-role-badge {
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.locked-role-desc {
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+/* Password Strength Widget */
+.password-strength-widget {
+  margin-top: 0.65rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+}
+
+.strength-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.strength-label-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.strength-score-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  text-transform: uppercase;
+}
+
+.strength-score-badge.score-1 {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.strength-score-badge.score-2 {
+  color: #d97706;
+  background: #fef3c7;
+}
+
+.strength-score-badge.score-3 {
+  color: #0284c7;
+  background: #e0f2fe;
+}
+
+.strength-score-badge.score-4 {
+  color: #059669;
+  background: #d1fae5;
+}
+
+.strength-meter-bar-track {
+  width: 100%;
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 9999px;
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+}
+
+.strength-meter-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.3s ease, background-color 0.3s ease;
+}
+
+.strength-meter-fill.fill-0 { width: 0%; }
+.strength-meter-fill.fill-1 { width: 25%; background: #ef4444; }
+.strength-meter-fill.fill-2 { width: 50%; background: #f59e0b; }
+.strength-meter-fill.fill-3 { width: 75%; background: #0284c7; }
+.strength-meter-fill.fill-4 { width: 100%; background: #10b981; }
+
+.strength-requirements-checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+}
+
+.strength-requirements-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #64748b;
+  transition: color 0.15s ease;
+}
+
+.strength-requirements-checklist li.valid {
+  color: #059669;
+  font-weight: 600;
+}
+
+.checklist-bullet {
+  font-size: 0.8rem;
+}
+
+.field-validation-error {
+  font-size: 0.78rem;
+  color: #dc2626;
+  font-weight: 600;
+  margin-top: 0.25rem;
+}
+
+/* Primary CTA Button */
+.auth-submit-btn {
+  width: 100%;
+  height: 50px;
+  border-radius: 12px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  transition: all 0.2s ease;
+  font-family: inherit;
+}
+
+.auth-submit-btn.primary {
+  border: none;
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(13, 148, 136, 0.3);
+}
+
+.auth-submit-btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(13, 148, 136, 0.4);
+}
+
+.auth-submit-btn.secondary {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  color: #334155;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.auth-submit-btn.secondary:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.auth-submit-btn.tertiary {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  height: 38px;
+  font-size: 0.88rem;
+}
+
+.auth-submit-btn.tertiary:hover {
+  color: #0f172a;
+  text-decoration: underline;
+}
+
+.auth-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-loading-content {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.btn-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: auth-spin 0.8s linear infinite;
+}
+
+/* Security Assurance Box */
+.auth-security-assurance-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  font-size: 0.82rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.assurance-icon {
+  font-size: 1.15rem;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.assurance-text {
+  flex: 1;
+}
+
+/* Switcher link footer */
+.auth-card-footer-switch {
+  text-align: center;
+  font-size: 0.88rem;
+  color: #475569;
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.auth-switch-link {
+  background: transparent;
+  border: none;
+  color: #0d9488;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 0.25rem;
+  font-size: inherit;
+  font-family: inherit;
+}
+
+.auth-switch-link:hover {
+  color: #0f766e;
+  text-decoration: underline;
+}
+
+/* Doctor ID Celebration Card */
+.doctor-id-celebration-card {
+  background: linear-gradient(145deg, #f0fdfa 0%, #ecfdf5 100%);
+  border: 2px solid #99f6e4;
+  border-radius: 20px;
+  padding: 2.25rem 2rem;
+  text-align: center;
+}
+
+.celebration-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  margin-bottom: 1.25rem;
+}
+
+.celebration-headline {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.5rem;
+}
+
+.celebration-subhead {
+  font-size: 0.88rem;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0 0 1.5rem;
+}
+
+.doctor-id-hero-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  background: #047857;
+  color: #ffffff;
+  padding: 0.95rem 1.4rem;
+  border-radius: 14px;
+  margin: 0 0 1.5rem;
+  box-shadow: 0 8px 20px rgba(4, 120, 87, 0.25);
+}
+
+.doctor-id-token-code {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-family: 'Courier New', Courier, monospace;
+}
+
+.doctor-id-copy-action-btn {
+  background: #ffffff;
+  color: #047857;
+  border: none;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.doctor-id-copy-action-btn:hover {
+  background: #ecfdf5;
+  transform: scale(1.04);
+}
+
+.celebration-instructions-box {
+  background: #ffffff;
+  border: 1px solid #d1fae5;
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  font-size: 0.84rem;
+  color: #334155;
+  line-height: 1.5;
+  margin-bottom: 1.5rem;
+  text-align: left;
+}
+
+.celebration-instructions-box code {
+  background: #f1f5f9;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  font-weight: 700;
+  color: #047857;
+}
+
+/* Admin Restricted Recovery Notice */
+.admin-recovery-secure-notice {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 18px;
+  padding: 2.25rem 2rem;
+  text-align: center;
+}
+
+.secure-notice-icon-box {
+  font-size: 2.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.secure-notice-headline {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.5rem;
+}
+
+.secure-notice-body {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.5;
+  margin: 0 0 0.75rem;
+}
+
+.secure-notice-subtext {
+  font-size: 0.82rem;
+  color: #64748b;
+  line-height: 1.5;
+  margin: 0 0 1.75rem;
+}
+
+/* Card Subtle Security Footer */
+.auth-card-security-footer {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.footer-security-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.footer-chip {
+  font-size: 0.72rem;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+/* Role Selection View (/portal/role) */
+.role-selection-view {
+  display: flex;
+  justify-content: center;
+  padding: 2.5rem 1.5rem 4.5rem;
+  animation: authFadeIn 0.3s ease-out;
+}
+
+.role-selection-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 2.75rem 2.5rem;
+  max-width: 580px;
+  width: 100%;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(226, 232, 240, 0.8);
+}
+
+.role-selection-header {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.role-selection-icon-wrap {
+  font-size: 3rem;
+  line-height: 1;
+  margin-bottom: 0.85rem;
+}
+
+.role-selection-tag-pill {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.3rem 0.8rem;
+  border-radius: 9999px;
+  margin-bottom: 0.85rem;
+}
+
+.role-selection-tag-pill.tag-patient {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+.role-selection-tag-pill.tag-doctor {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.role-selection-tag-pill.tag-admin {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.role-selection-title {
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 0.35rem;
+}
+
+.role-selection-subtitle {
+  font-size: 0.92rem;
+  color: #64748b;
+  margin: 0;
+}
+
+.role-selection-desc {
+  font-size: 0.92rem;
+  color: #475569;
+  line-height: 1.6;
+  margin-bottom: 1.5rem;
+  text-align: center;
+}
+
+.role-selection-features-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.75rem;
+}
+
+.features-box-heading {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.75rem;
+}
+
+.features-checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.features-checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.84rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.check-icon {
+  color: #0d9488;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.role-selection-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+/* Responsive Media Queries */
+@media (max-width: 960px) {
+  .role-auth-layout {
+    grid-template-columns: 1fr;
+    max-width: 580px;
+    gap: 2rem;
+    margin: 1.5rem auto 3rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .role-auth-layout {
+    padding: 0 1rem;
+    margin: 1rem auto 2.5rem;
+  }
+
+  .auth-card-wrapper {
+    padding: 1.85rem 1.35rem;
+    border-radius: 20px;
+  }
+
+  .auth-hero-sidebar {
+    padding: 1.75rem 1.35rem;
+    border-radius: 20px;
+  }
+
+  .sidebar-hero-title {
+    font-size: 1.55rem;
+  }
+
+  .role-selection-card {
+    padding: 2rem 1.35rem;
+    border-radius: 20px;
+  }
+}
+
+@media (max-width: 380px) {
+  .role-auth-layout {
+    padding: 0 0.5rem;
+  }
+
+  .auth-card-wrapper {
+    padding: 1.5rem 1rem;
+  }
+
+  .doctor-id-token-code {
+    font-size: 1.35rem;
+  }
+}
+
+/* --- 4. Doctor ID Dashboard Banner --- */
+.doctor-id-dashboard-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(135deg, #f0fdfa, #e6fffa);
+  border: 1px solid #99f6e4;
+  border-radius: 16px;
+  padding: 1.25rem 1.75rem;
+  margin-bottom: 2rem;
+  box-shadow: 0 4px 16px rgba(20, 184, 166, 0.08);
+}
+
+.doctor-id-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.doctor-id-icon-badge {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #0d9488;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+}
+
+.doctor-id-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #0f766e;
+}
+
+.doctor-id-display-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.2rem 0;
+}
+
+.doctor-id-code {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #115e59;
+  letter-spacing: 0.04em;
+}
+
+.copy-btn {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.doctor-id-explainer {
+  font-size: 0.85rem;
+  color: #134e4a;
+  margin: 0;
+}
+
+.doctor-id-stats {
+  display: flex;
+  gap: 1rem;
+}
+
+.stat-pill {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #ccfbf1;
+  padding: 0.6rem 1rem;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-num {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.stat-lbl {
+  font-size: 0.72rem;
+  color: #475569;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* --- 5. Doctor Access Management Component --- */
+.doctor-access-management-container {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.doc-verify-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.75rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
+}
+
+.card-subheading {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 1rem;
+}
+
+.doc-verify-form {
+  margin-bottom: 1rem;
+}
+
+.doc-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.input-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.input-with-button {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.doc-id-input {
+  max-width: 320px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.verified-doctor-card {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.verified-doc-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.verified-doc-avatar {
+  font-size: 2rem;
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.verified-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #15803d;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.verified-doc-name {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #065f46;
+  margin: 0.1rem 0;
+}
+
+.verified-doc-id code {
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 800;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.verified-doc-details {
+  display: flex;
+  gap: 1.5rem;
+  font-size: 0.85rem;
+}
+
+.verified-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* Authorized Doctors Cards */
+.authorized-doctors-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.section-sub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.authorized-doctors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1.25rem;
+}
+
+.authorized-doc-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 1.35rem;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  transition: border-color 0.15s ease;
+}
+
+.authorized-doc-card.doc-active {
+  border-left: 4px solid #10b981;
+}
+
+.authorized-doc-card.doc-revoked {
+  border-left: 4px solid #94a3b8;
+  opacity: 0.85;
+}
+
+.doc-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.doc-avatar-sm {
+  font-size: 1.4rem;
+  width: 38px;
+  height: 38px;
+  background: #f1f5f9;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.doc-meta {
+  flex-grow: 1;
+}
+
+.doc-name {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.doc-id-badge {
+  font-size: 0.78rem;
+  color: #0284c7;
+  font-weight: 700;
+}
+
+.doc-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: #475569;
+  background: #f8fafc;
+  padding: 0.75rem 0.85rem;
+  border-radius: 8px;
+}
+
+.doc-card-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* --- 6. Startup Loading Screen --- */
+.app-loading-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8fafc;
+}
+
+.loading-spinner-box {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.loading-spinner-box h2 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.loading-spinner-box p {
+  font-size: 0.95rem;
+  color: #64748b;
+  margin: 0;
+}
+
+/* Badge for Doctor ID in navbar */
+.badge-doc-id {
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+}
+
+.portal-indicator-badge {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #059669;
+  background: #ecfdf5;
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid #a7f3d0;
+}
+
+.logout-btn {
+  font-weight: 600;
+}
+
+/* --- Responsive Media Queries --- */
+@media (max-width: 1024px) {
+  .role-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .security-badges-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .landing-title {
+    font-size: 1.85rem;
+  }
+  .role-cards-grid {
+    grid-template-columns: 1fr;
+  }
+  .security-badges-row {
+    grid-template-columns: 1fr;
+  }
+  .doctor-id-dashboard-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.25rem;
+  }
+  .input-with-button {
+    flex-direction: column;
+  }
+  .doc-id-input {
+    max-width: 100%;
+  }
+}
+
+

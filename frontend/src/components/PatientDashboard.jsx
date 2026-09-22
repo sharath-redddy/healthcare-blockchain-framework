@@ -1,34 +1,28 @@
-// Module 3, 4, 5, 6, 9, 12, 13: Enhanced Patient Portal
-// Full patient-centric workflow:
-// - Identity & wallet management
+// Module 3, 4, 5, 6, 9, 12, 13: Patient Healthcare Portal
+// Strict Session-Bound Architecture:
+// - All operations strictly bound to authenticated patient session (currentUser)
+// - NO patient switcher, selector, or cross-account leakage
 // - AES-256 encrypted medical record uploads to IPFS (Stage 1)
 // - MetaMask on-chain record registration via addRecord(cid) (Stage 2)
-// - Patient-controlled MetaMask-signed grant/revoke access for doctors
+// - Patient-controlled Doctor Access Management (Unique Doctor ID verification & 2-step grant/revoke)
 // - Decrypted download of their own records
 // - Immutable audit trail viewing
 
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  fetchUsers,
-  registerUser,
   linkWallet,
   uploadRecord,
   fetchRecordsForPatient,
   encryptedFileDownloadUrl,
   downloadDecryptedRecord,
-  grantAccess,
-  revokeAccess,
-  fetchAccessStatus,
   fetchAuditLogs,
 } from '../api/backend';
-import { ROLES } from '../constants/roles';
 import AuditView from './AuditView';
 import WalletConnect from './WalletConnect';
+import DoctorAccessManagement from './DoctorAccessManagement';
 import {
   isMetaMaskInstalled,
   addRecordOnChain,
-  grantAccessOnChain,
-  revokeAccessOnChain,
 } from '../services/web3Service';
 
 function formatSize(bytes) {
@@ -36,59 +30,39 @@ function formatSize(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function PatientDashboard({ connectedWallet }) {
-  const [patients, setPatients] = useState([]);
-  const [providers, setProviders] = useState([]);
-  const [selectedPatientId, setSelectedPatientId] = useState('');
-  const [newPatientName, setNewPatientName] = useState('');
+function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelectSubTab }) {
+  const patientId = currentUser?.id;
+  const [patientWallet, setPatientWallet] = useState(currentUser?.walletAddress || null);
   const [walletInput, setWalletInput] = useState('');
   const [records, setRecords] = useState([]);
   const [file, setFile] = useState(null);
   const [auditEvents, setAuditEvents] = useState([]);
 
-  // Access management sub-state
-  const [selectedProviderId, setSelectedProviderId] = useState('');
-  const [accessStatus, setAccessStatus] = useState(null);
-
-  const [activeTab, setActiveTab] = useState('records'); // 'records' | 'upload' | 'access' | 'audit'
+  const [internalActiveTab, setInternalActiveTab] = useState('records');
+  const activeTab = activeSubTab || internalActiveTab;
+  const setActiveTab = onSelectSubTab || setInternalActiveTab;
   const [statusMessage, setStatusMessage] = useState(null);
   const [statusType, setStatusType] = useState('info');
   const [busy, setBusy] = useState(false);
 
-  const loadUsers = useCallback(async () => {
-    try {
-      const data = await fetchUsers();
-      const pts = (data.users || []).filter((u) => u.role === ROLES.PATIENT);
-      const prvs = (data.users || []).filter((u) => u.role === ROLES.DOCTOR || u.role === ROLES.HOSPITAL_ADMIN);
-      setPatients(pts);
-      setProviders(prvs);
-      if (pts.length > 0 && !selectedPatientId) {
-        setSelectedPatientId(pts[0].id);
-      }
-    } catch (err) {
-      setStatusType('error');
-      setStatusMessage(`Failed to reach backend: ${err.message}`);
-    }
-  }, [selectedPatientId]);
-
   useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+    if (currentUser?.walletAddress) {
+      setPatientWallet(currentUser.walletAddress);
+    }
+  }, [currentUser]);
 
-  const selectedPatient = patients.find((p) => p.id === selectedPatientId);
-
-  const loadPatientData = useCallback(async (patientId) => {
+  const loadPatientData = useCallback(async () => {
     if (!patientId) {
       setRecords([]);
       setAuditEvents([]);
       return;
     }
     try {
-      // 1. Records
+      // 1. Records strictly for this authenticated patient
       const recs = await fetchRecordsForPatient(patientId);
       setRecords(recs || []);
 
-      // 2. Audit logs
+      // 2. Audit logs strictly for this authenticated patient
       try {
         const logs = await fetchAuditLogs({ patientId });
         setAuditEvents(logs || []);
@@ -99,56 +73,17 @@ function PatientDashboard({ connectedWallet }) {
       setStatusType('error');
       setStatusMessage(err.message);
     }
-  }, []);
+  }, [patientId]);
 
   useEffect(() => {
-    loadPatientData(selectedPatientId);
-  }, [selectedPatientId, loadPatientData]);
-
-  const checkAccessStatus = useCallback(async () => {
-    if (!selectedPatientId || !selectedProviderId) {
-      setAccessStatus(null);
-      return;
-    }
-    try {
-      const status = await fetchAccessStatus({ patientId: selectedPatientId, providerId: selectedProviderId });
-      setAccessStatus(status);
-    } catch (err) {
-      setAccessStatus(null);
-      setStatusType('error');
-      setStatusMessage(err.message);
-    }
-  }, [selectedPatientId, selectedProviderId]);
-
-  useEffect(() => {
-    checkAccessStatus();
-  }, [checkAccessStatus]);
-
-  async function handleRegisterPatient(e) {
-    e.preventDefault();
-    if (!newPatientName.trim()) return;
-    setBusy(true);
-    setStatusMessage(null);
-    try {
-      const user = await registerUser({ name: newPatientName.trim(), role: ROLES.PATIENT });
-      setNewPatientName('');
-      await loadUsers();
-      setSelectedPatientId(user.id);
-      setStatusType('success');
-      setStatusMessage(`Registered patient "${user.name}".`);
-    } catch (err) {
-      setStatusType('error');
-      setStatusMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+    loadPatientData();
+  }, [loadPatientData]);
 
   async function handleLinkWallet(addrToLink) {
     const targetAddr = addrToLink || walletInput.trim();
-    if (!selectedPatientId) {
+    if (!patientId) {
       setStatusType('error');
-      setStatusMessage('Select a patient first.');
+      setStatusMessage('Authentication session missing. Please log in.');
       return;
     }
     if (!targetAddr) {
@@ -159,12 +94,12 @@ function PatientDashboard({ connectedWallet }) {
     setBusy(true);
     setStatusMessage(null);
     try {
-      await linkWallet({ userId: selectedPatientId, walletAddress: targetAddr });
+      await linkWallet({ userId: patientId, walletAddress: targetAddr });
+      setPatientWallet(targetAddr);
       setStatusType('success');
-      setStatusMessage('Wallet linked to patient profile.');
+      setStatusMessage('Wallet linked to your patient profile.');
       setWalletInput('');
-      await loadUsers();
-      await loadPatientData(selectedPatientId);
+      await loadPatientData();
     } catch (err) {
       setStatusType('error');
       setStatusMessage(err.message);
@@ -175,9 +110,9 @@ function PatientDashboard({ connectedWallet }) {
 
   async function handleUpload(e) {
     e.preventDefault();
-    if (!selectedPatientId) {
+    if (!patientId) {
       setStatusType('error');
-      setStatusMessage('Please select a patient first.');
+      setStatusMessage('Session missing. Please log in.');
       return;
     }
     if (!file) {
@@ -190,9 +125,9 @@ function PatientDashboard({ connectedWallet }) {
     setStatusMessage(null);
     try {
       // ── Stage 1: Off-chain — AES-256 encryption + IPFS upload ──────────
-      setStatusMessage('🔒 Stage 1/2: Encrypting file and uploading to IPFS...');
+      setStatusMessage('🔒 Stage 1/2: Encrypting file with AES-256-GCM and uploading to IPFS...');
       setStatusType('info');
-      const record = await uploadRecord({ patientId: selectedPatientId, file });
+      const record = await uploadRecord({ patientId, file });
 
       // ── Stage 2: On-chain — MetaMask signs addRecord(cid) ──────────────
       let onChainResult = null;
@@ -210,12 +145,10 @@ function PatientDashboard({ connectedWallet }) {
             `On-chain record #${onChainResult.recordId || '?'} (tx: ${onChainResult.txHash.slice(0, 10)}...)`
           );
         } catch (chainErr) {
-          // Stage 2 failed — but Stage 1 succeeded. Record still exists in backend.
           setStatusType('success');
           setStatusMessage(
             `✅ File encrypted & uploaded to IPFS (CID: ${record.cid.slice(0, 14)}...). ` +
-            `⚠ On-chain registration skipped: ${chainErr.message}. ` +
-            `Connect MetaMask and register on-chain from the records tab.`
+            `⚠ On-chain registration skipped: ${chainErr.message}.`
           );
         }
       } else {
@@ -223,94 +156,13 @@ function PatientDashboard({ connectedWallet }) {
         setStatusMessage(
           `✅ File encrypted & uploaded to ${
             record.isMockIpfs ? 'local mock IPFS storage' : 'IPFS'
-          } (CID: ${record.cid}). ` +
-          `Connect MetaMask to complete on-chain registration (Stage 2).`
+          } (CID: ${record.cid}). Connect MetaMask to register on-chain.`
         );
       }
 
       setFile(null);
-      await loadPatientData(selectedPatientId);
+      await loadPatientData();
       setActiveTab('records');
-    } catch (err) {
-      setStatusType('error');
-      setStatusMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleGrant() {
-    setBusy(true);
-    setStatusMessage(null);
-    try {
-      // Try MetaMask on-chain grant first if wallet connected
-      const selectedProvider = providers.find((p) => p.id === selectedProviderId);
-      if (isMetaMaskInstalled() && connectedWallet && selectedProvider?.walletAddress) {
-        setStatusMessage('🦊 Please confirm the grant access transaction in MetaMask...');
-        setStatusType('info');
-        try {
-          const chainResult = await grantAccessOnChain(selectedProvider.walletAddress);
-          // Also update backend record for audit trail
-          await grantAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-          setStatusType('success');
-          setStatusMessage(
-            `✅ Access granted on-chain (tx: ${chainResult.txHash.slice(0, 12)}...). Doctor can now retrieve encrypted records.`
-          );
-        } catch (chainErr) {
-          // Fallback to backend-only grant (relay wallet)
-          const res = await grantAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-          setStatusType('success');
-          setStatusMessage(
-            `Access granted via relay (tx: ${res.txHash}). ` +
-            `⚠ MetaMask grant failed: ${chainErr.message}`
-          );
-        }
-      } else {
-        // No MetaMask or no provider wallet — use backend relay
-        const res = await grantAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-        setStatusType('success');
-        setStatusMessage(`Access granted on-chain (tx: ${res.txHash}). Doctor can now retrieve encrypted records.`);
-      }
-      await checkAccessStatus();
-      await loadPatientData(selectedPatientId);
-    } catch (err) {
-      setStatusType('error');
-      setStatusMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRevoke() {
-    setBusy(true);
-    setStatusMessage(null);
-    try {
-      const selectedProvider = providers.find((p) => p.id === selectedProviderId);
-      if (isMetaMaskInstalled() && connectedWallet && selectedProvider?.walletAddress) {
-        setStatusMessage('🦊 Please confirm the revoke access transaction in MetaMask...');
-        setStatusType('info');
-        try {
-          const chainResult = await revokeAccessOnChain(selectedProvider.walletAddress);
-          await revokeAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-          setStatusType('success');
-          setStatusMessage(
-            `✅ Access revoked on-chain (tx: ${chainResult.txHash.slice(0, 12)}...). Doctor can no longer retrieve records.`
-          );
-        } catch (chainErr) {
-          const res = await revokeAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-          setStatusType('success');
-          setStatusMessage(
-            `Access revoked via relay (tx: ${res.txHash}). ` +
-            `⚠ MetaMask revoke failed: ${chainErr.message}`
-          );
-        }
-      } else {
-        const res = await revokeAccess({ patientId: selectedPatientId, providerId: selectedProviderId });
-        setStatusType('success');
-        setStatusMessage(`Access revoked on-chain (tx: ${res.txHash}). Doctor can no longer retrieve records.`);
-      }
-      await checkAccessStatus();
-      await loadPatientData(selectedPatientId);
     } catch (err) {
       setStatusType('error');
       setStatusMessage(err.message);
@@ -325,12 +177,12 @@ function PatientDashboard({ connectedWallet }) {
     try {
       const res = await downloadDecryptedRecord({
         recordId: rec.id,
-        requesterId: selectedPatientId,
+        requesterId: patientId,
         defaultFilename: rec.originalFilename,
       });
       setStatusType('success');
       setStatusMessage(`Decrypted & downloaded "${res.filename}" (${res.sizeBytes} bytes).`);
-      await loadPatientData(selectedPatientId);
+      await loadPatientData();
     } catch (err) {
       setStatusType('error');
       setStatusMessage(`Decryption failed: ${err.message}`);
@@ -343,17 +195,16 @@ function PatientDashboard({ connectedWallet }) {
     <div className="portal-container">
       <div className="portal-header">
         <div>
-          <h2>👤 Patient Healthcare Portal</h2>
+          <h2>Welcome, {currentUser?.name || 'Patient'}</h2>
           <p className="portal-subtitle">
-            Complete sovereignty over your medical records, encryption keys, and healthcare provider access.
+            Complete sovereignty over your personal medical records, encryption keys, and healthcare provider access.
           </p>
         </div>
         {/* MetaMask wallet connection card */}
         <WalletConnect
           connectedWallet={connectedWallet}
           onConnected={(addr) => {
-            // Auto-link the connected wallet to the selected patient
-            if (selectedPatientId && addr) {
+            if (patientId && addr && !patientWallet) {
               handleLinkWallet(addr);
             }
           }}
@@ -368,53 +219,41 @@ function PatientDashboard({ connectedWallet }) {
         </div>
       )}
 
-      {/* Patient Profile & Wallet Selector */}
+      {/* Patient Profile & Blockchain Identity Card */}
       <div className="portal-card">
         <div className="portal-card-header">
-          <h3>1. Patient Identity & Blockchain Wallet</h3>
+          <h3>👤 My Patient Profile & Blockchain Identity</h3>
         </div>
         <div className="profile-grid">
           <div>
-            <label className="field-label">Active Patient Profile:</label>
-            <select
-              value={selectedPatientId}
-              onChange={(e) => setSelectedPatientId(e.target.value)}
-              className="portal-select"
-            >
-              <option value="">— Select Patient —</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.walletAddress ? `(${p.walletAddress.slice(0, 8)}...)` : '(No wallet)'}
-                </option>
-              ))}
-            </select>
-
-            <form onSubmit={handleRegisterPatient} className="inline-form" style={{ marginTop: '1rem' }}>
-              <input
-                type="text"
-                placeholder="Register new patient (e.g. asha)"
-                value={newPatientName}
-                onChange={(e) => setNewPatientName(e.target.value)}
-                className="portal-input"
-              />
-              <button type="submit" disabled={busy} className="portal-btn-secondary">
-                Register
-              </button>
-            </form>
+            <div className="identity-info-box" style={{ padding: '0.5rem 0' }}>
+              <p style={{ margin: '0 0 0.5rem' }}>
+                <strong style={{ color: 'var(--text-muted)' }}>Full Name:</strong>{' '}
+                <span style={{ fontWeight: 600, fontSize: '1.05rem' }}>{currentUser?.name}</span>
+              </p>
+              <p style={{ margin: '0 0 0.5rem' }}>
+                <strong style={{ color: 'var(--text-muted)' }}>Account Email:</strong>{' '}
+                <span>{currentUser?.email || 'N/A'}</span>
+              </p>
+              <p style={{ margin: '0' }}>
+                <strong style={{ color: 'var(--text-muted)' }}>Role:</strong>{' '}
+                <span className="role-tag role-patient" style={{ display: 'inline-block' }}>PATIENT (RECORD OWNER)</span>
+              </p>
+            </div>
           </div>
 
           <div className="key-management-box">
             <h4>Blockchain Wallet Address</h4>
             <p className="box-note">
               <strong>Linked Wallet:</strong>{' '}
-              {selectedPatient?.walletAddress ? (
-                <span className="mono-badge">{selectedPatient.walletAddress}</span>
+              {patientWallet ? (
+                <span className="mono-badge">{patientWallet}</span>
               ) : (
                 <span className="warning-badge">No wallet linked</span>
               )}
             </p>
 
-            {connectedWallet && selectedPatient && selectedPatient.walletAddress !== connectedWallet && (
+            {connectedWallet && patientWallet !== connectedWallet && (
               <button
                 className="portal-btn-accent"
                 onClick={() => handleLinkWallet(connectedWallet)}
@@ -425,7 +264,7 @@ function PatientDashboard({ connectedWallet }) {
               </button>
             )}
 
-            {!selectedPatient?.walletAddress && (
+            {!patientWallet && (
               <div className="inline-form">
                 <input
                   type="text"
@@ -460,13 +299,13 @@ function PatientDashboard({ connectedWallet }) {
           className={`subtab-btn ${activeTab === 'upload' ? 'active' : ''}`}
           onClick={() => setActiveTab('upload')}
         >
-          ⬆️ Upload New Record
+          ⬆️ Upload Medical Record
         </button>
         <button
           className={`subtab-btn ${activeTab === 'access' ? 'active' : ''}`}
           onClick={() => setActiveTab('access')}
         >
-          🔐 Access Control & Permissions
+          🔐 Doctor Access Management
         </button>
         <button
           className={`subtab-btn ${activeTab === 'audit' ? 'active' : ''}`}
@@ -480,19 +319,17 @@ function PatientDashboard({ connectedWallet }) {
       {activeTab === 'records' && (
         <div className="portal-card">
           <div className="portal-card-header">
-            <h3>Medical Records Stored Off-Chain</h3>
+            <h3>My Medical Records Stored Off-Chain</h3>
             <p className="portal-card-sub">
-              Encrypted with AES-256 before upload. Plaintext never leaves your session.
+              Encrypted with AES-256-GCM before upload to IPFS. Plaintext never leaves your authenticated session.
             </p>
           </div>
 
-          {!selectedPatientId ? (
-            <p className="empty-notice">Select a patient above to view records.</p>
-          ) : records.length === 0 ? (
+          {records.length === 0 ? (
             <div className="empty-notice">
               <p>No medical records uploaded yet.</p>
               <button className="portal-btn-primary" onClick={() => setActiveTab('upload')}>
-                Upload your first record
+                Upload your first medical record
               </button>
             </div>
           ) : (
@@ -523,7 +360,7 @@ function PatientDashboard({ connectedWallet }) {
                         <span className="mono-badge" title={r.cid}>
                           {r.cid.slice(0, 14)}...
                         </span>
-                        <span className="storage-tag">{r.isMockIpfs ? 'Local IPFS' : 'Pinata IPFS'}</span>
+                        <span className="storage-tag">{r.isMockIpfs ? 'Local IPFS (Mock)' : 'Kubo IPFS (Local)'}</span>
                       </td>
                       <td>
                         {r.txHash ? (
@@ -541,7 +378,7 @@ function PatientDashboard({ connectedWallet }) {
                           onClick={() => handleDownloadDecrypted(r)}
                           disabled={busy}
                         >
-                          🔓 Decrypt & View
+                          🔓 Decrypt &amp; View
                         </button>
                         <a
                           href={encryptedFileDownloadUrl(r.id)}
@@ -569,7 +406,8 @@ function PatientDashboard({ connectedWallet }) {
             <p className="portal-card-sub">
               <strong>Stage 1</strong>: File is AES-256-GCM encrypted on the backend and stored in IPFS.
               {isMetaMaskInstalled() && connectedWallet && (
-                <> <strong>Stage 2</strong>: MetaMask will then register the CID on-chain via <code>addRecord(cid)</code>.</>)}
+                <> <strong>Stage 2</strong>: MetaMask will then register the CID on-chain via <code>addRecord(cid)</code>.</>
+              )}
             </p>
           </div>
 
@@ -598,58 +436,10 @@ function PatientDashboard({ connectedWallet }) {
 
       {/* 3. Access Management Tab */}
       {activeTab === 'access' && (
-        <div className="portal-card">
-          <div className="portal-card-header">
-            <h3>Smart Contract Access Control</h3>
-            <p className="portal-card-sub">
-              Grant or revoke permission for specific doctors on the Layer-2 blockchain.
-            </p>
-          </div>
-
-          <div className="access-management-box">
-            <label className="field-label">Select Healthcare Provider / Doctor:</label>
-            <select
-              value={selectedProviderId}
-              onChange={(e) => setSelectedProviderId(e.target.value)}
-              className="portal-select"
-            >
-              <option value="">— Select Doctor / Hospital —</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.role}) {p.walletAddress ? `[${p.walletAddress.slice(0, 8)}...]` : '[No Wallet]'}
-                </option>
-              ))}
-            </select>
-
-            {selectedProviderId && (
-              <div className="access-status-indicator">
-                <strong>Current On-Chain Status: </strong>
-                {accessStatus?.accessGranted ? (
-                  <span className="success-badge">✅ Access Granted</span>
-                ) : (
-                  <span className="warning-badge">⛔ Access Denied / Not Granted</span>
-                )}
-
-                <div className="access-btn-row" style={{ marginTop: '1.25rem' }}>
-                  <button
-                    className="portal-btn-primary"
-                    onClick={handleGrant}
-                    disabled={busy || accessStatus?.accessGranted}
-                  >
-                    Grant Doctor Access
-                  </button>
-                  <button
-                    className="portal-btn-danger"
-                    onClick={handleRevoke}
-                    disabled={busy || !accessStatus?.accessGranted}
-                  >
-                    Revoke Doctor Access
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <DoctorAccessManagement
+          currentUser={currentUser}
+          connectedWallet={connectedWallet}
+        />
       )}
 
       {/* 4. Audit Tab */}

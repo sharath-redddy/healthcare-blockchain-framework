@@ -6,10 +6,11 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node src/tests/runAll.js"
+    "test": "node src/tests/runAll.js",
+    "create-admin": "node src/scripts/createAdmin.js"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.1",
     "ethers": "^6.13.0"
-  },
-  "devDependencies": {}
+  }
 }

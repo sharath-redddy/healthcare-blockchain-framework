@@ -55,4 +55,23 @@ function unwrapAesKey(wrappedKeyBase64, recipientPrivateKeyPem) {
   );
 }
 
-module.exports = { generateKeyPair, wrapAesKey, unwrapAesKey, RSA_MODULUS_LENGTH, OAEP_HASH };
+/**
+ * Re-encrypts an AES file key using strictly the designated target doctor's
+ * RSA public key (RSA-OAEP). No other doctor can decrypt the resulting
+ * payload without the matching private key.
+ */
+function reencryptFileKeyForDoctor(rawFileKey, doctorPublicKeyPem) {
+  if (!doctorPublicKeyPem) {
+    throw new Error('Target doctor RSA public key is required for key re-encryption.');
+  }
+  return wrapAesKey(rawFileKey, doctorPublicKeyPem);
+}
+
+module.exports = {
+  generateKeyPair,
+  wrapAesKey,
+  unwrapAesKey,
+  reencryptFileKeyForDoctor,
+  RSA_MODULUS_LENGTH,
+  OAEP_HASH,
+};

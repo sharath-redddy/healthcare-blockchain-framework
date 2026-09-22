@@ -15,14 +15,34 @@
 // the record store itself is in-memory and resets on restart too).
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const KEY_LENGTH_BYTES = 32; // 256 bits
 
 let cachedMasterKey = null;
 
+function loadEnvKey() {
+  if (process.env.MASTER_ENCRYPTION_KEY) return;
+  try {
+    const envPath = path.resolve(__dirname, '../../../.env');
+    if (fs.existsSync(envPath)) {
+      const lines = fs.readFileSync(envPath, 'utf8').split('\n');
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('MASTER_ENCRYPTION_KEY=')) {
+          const val = trimmed.split('=')[1].trim();
+          if (val) process.env.MASTER_ENCRYPTION_KEY = val;
+        }
+      }
+    }
+  } catch {}
+}
+
 function getMasterKey() {
   if (cachedMasterKey) return cachedMasterKey;
 
+  loadEnvKey();
   const envKey = process.env.MASTER_ENCRYPTION_KEY;
   if (envKey) {
     const buf = Buffer.from(envKey, 'hex');

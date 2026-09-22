@@ -33,6 +33,13 @@ export async function fetchUsers() {
   return res.json();
 }
 
+export async function fetchDoctors() {
+  const res = await fetch(`${API_BASE_URL}/api/users/doctors`);
+  if (!res.ok) throw new Error('Failed to fetch doctors from backend.');
+  const body = await res.json();
+  return body.doctors || [];
+}
+
 // ---------------------------------------------------------------------
 // Modules 4/6: medical record upload + metadata listing
 // ---------------------------------------------------------------------
@@ -191,19 +198,250 @@ export async function downloadDecryptedRecord({ recordId, requesterId, defaultFi
 }
 
 // ---------------------------------------------------------------------
-// Module 13: Audit Trail
+// Module 13: Audit Trail & Admin Governance
 // ---------------------------------------------------------------------
 
-export async function fetchAuditLogs({ patientId, providerId, adminId }) {
+export async function fetchAuditLogs({ patientId, providerId, adminId } = {}) {
   const params = new URLSearchParams();
   if (patientId) params.append('patientId', patientId);
   if (providerId) params.append('providerId', providerId);
   if (adminId) params.append('adminId', adminId);
 
-  const res = await fetch(`${API_BASE_URL}/api/audit?${params.toString()}`);
+  const res = await fetch(`${API_BASE_URL}/api/audit?${params.toString()}`, {
+    credentials: 'include',
+  });
   const body = await res.json();
   if (!res.ok) {
     throw new Error(body.error || 'Failed to fetch audit logs.');
   }
   return body.events;
 }
+
+export async function adminListUsers() {
+  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+    credentials: 'include',
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to list users.');
+  }
+  return body.users;
+}
+
+export async function adminRegisterUser({ name, role, walletAddress }) {
+  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ name, role, walletAddress: walletAddress?.trim() || null }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to register user.');
+  }
+  return body.user;
+}
+
+export async function adminDeleteUser({ userId }) {
+  const res = await fetch(
+    `${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    }
+  );
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to delete user.');
+  }
+  return body;
+}
+
+export async function adminFetchAccessGrants() {
+  const res = await fetch(`${API_BASE_URL}/api/admin/access-grants`, {
+    credentials: 'include',
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to fetch access grants.');
+  }
+  return body.accessGrants;
+}
+
+export async function adminLinkWallet({ adminId, walletAddress }) {
+  const res = await fetch(`${API_BASE_URL}/api/admin/link-wallet`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ adminId, walletAddress }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to link admin wallet.');
+  }
+  return body.user;
+}
+
+// ---------------------------------------------------------------------
+// Module 16: Authentication & Identity Security Endpoints
+// ---------------------------------------------------------------------
+
+export async function authRegister({ name, email, password, role }) {
+  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ name, email, password, role }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to register account.');
+  }
+  return body.user;
+}
+
+export async function authLogin({ email, password }) {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ email, password }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    const err = new Error(body.error || 'Login failed.');
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+export async function authMe() {
+  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    credentials: 'include',
+  });
+  if (!res.ok) return null;
+  const body = await res.json();
+  return body.user;
+}
+
+export async function authLogout() {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    throw new Error('Logout failed on server.');
+  }
+  return res.json();
+}
+
+export async function authBootstrapAdmin({ adminSecretKey, email, password, name }) {
+  const res = await fetch(`${API_BASE_URL}/api/auth/bootstrap-admin`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ adminSecretKey, email, password, name }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to bootstrap hospital administrator.');
+  }
+  return body.user;
+}
+
+export async function authRequestPasswordReset({ email }) {
+  const res = await fetch(`${API_BASE_URL}/api/auth/reset-password-request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ email }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to request password reset.');
+  }
+  return body;
+}
+
+export async function authResetPassword({ token, newPassword }) {
+  const res = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ token, newPassword }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to reset password.');
+  }
+  return body;
+}
+
+// ---------------------------------------------------------------------
+// Doctor ID & Patient-Controlled Doctor Access
+// ---------------------------------------------------------------------
+
+export async function verifyDoctorById(doctorId) {
+  const res = await fetch(`${API_BASE_URL}/api/doctors/${encodeURIComponent(doctorId)}`, {
+    credentials: 'include',
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Doctor not found.');
+  }
+  return body.doctor;
+}
+
+export async function grantAccessByDoctorId({ doctorId }) {
+  const res = await fetch(`${API_BASE_URL}/api/access/grant-by-doctor-id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ doctorId }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to grant access to doctor.');
+  }
+  return body;
+}
+
+export async function revokeAccessByDoctorId({ doctorId }) {
+  const res = await fetch(`${API_BASE_URL}/api/access/revoke-by-doctor-id`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ doctorId }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to revoke doctor access.');
+  }
+  return body;
+}
+
+export async function fetchPatientAuthorizedDoctors() {
+  const res = await fetch(`${API_BASE_URL}/api/access/patient-authorized-doctors`, {
+    credentials: 'include',
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to fetch authorized doctors.');
+  }
+  return body.authorizedDoctors || [];
+}
+
+export async function fetchAuthorizedPatientsForDoctor() {
+  const res = await fetch(`${API_BASE_URL}/api/provider/authorized-patients`, {
+    credentials: 'include',
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to fetch authorized patients.');
+  }
+  return body.authorizedPatients || [];
+}
+
+

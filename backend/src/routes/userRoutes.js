@@ -201,6 +201,9 @@ function createUser(payload = {}) {
     const user = userService.createUser({ name, role, walletAddress });
     return { statusCode: 201, body: { user } };
   } catch (err) {
+    if (err.code === 'ERR_WALLET_COLLISION') {
+      return { statusCode: 409, body: { error: err.message } };
+    }
     // Catches model-level validation (e.g. missing/blank name)
     return { statusCode: 400, body: { error: err.message } };
   }
@@ -208,6 +211,10 @@ function createUser(payload = {}) {
 
 function listUsers() {
   return { statusCode: 200, body: { users: userService.listUsers() } };
+}
+
+function listDoctors() {
+  return { statusCode: 200, body: { doctors: userService.listDoctorsWithWallets() } };
 }
 
 // Module 9: links (or updates) a wallet address on an already-registered
@@ -220,13 +227,27 @@ function linkWallet(userId, walletAddress) {
     };
   }
 
-  const user = userService.updateWalletAddress(userId, walletAddress);
-  if (!user) {
-    return { statusCode: 404, body: { error: `No user found with id "${userId}".` } };
+  try {
+    const user = userService.updateWalletAddress(userId, walletAddress);
+    if (!user) {
+      return { statusCode: 404, body: { error: `No user found with id "${userId}".` } };
+    }
+    return { statusCode: 200, body: { user } };
+  } catch (err) {
+    if (err.code === 'ERR_WALLET_COLLISION') {
+      return { statusCode: 409, body: { error: err.message } };
+    }
+    return { statusCode: 400, body: { error: err.message } };
   }
-
-  return { statusCode: 200, body: { user } };
 }
 
-module.exports = { listRoles, createUser, listUsers, linkWallet, generateChallenge, verifySignature };
+module.exports = {
+  listRoles,
+  createUser,
+  listUsers,
+  listDoctors,
+  linkWallet,
+  generateChallenge,
+  verifySignature,
+};
 

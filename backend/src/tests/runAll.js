@@ -22,6 +22,11 @@ const testFiles = [
   'retrievalDecryption.test.js',
   'auditTrail.test.js',
   'securityHardening.test.js',
+  'multiPatientIsolation.test.js',
+  'authSecurity.test.js',
+  'doctorIdAndAccess.test.js',
+  'finalSecurityHardening.test.js',
+  'adminUserDeletion.test.js',
   'finalE2E.test.js',
 ];
 
@@ -43,9 +48,10 @@ function runSuite(index) {
   }
 
   const file = testFiles[index];
-  console.log(`>>> [${index + 1}/${testFiles.length}] ${file}`);
-
-  const child = fork(path.join(testDir, file), [], { stdio: 'inherit' });
+  const child = fork(path.join(testDir, file), [], {
+    stdio: 'inherit',
+    env: { ...process.env, NODE_ENV: 'test', DB_PATH: ':memory:' },
+  });
 
   child.on('exit', (code) => {
     if (code === 0) {

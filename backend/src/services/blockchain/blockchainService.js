@@ -38,6 +38,9 @@ try {
   ethers = null; // not installed yet — see backend/package.json
 }
 
+const { randomUUID } = require('crypto');
+const { getDb } = require('../../database/db');
+
 let cachedProvider = null;
 let cachedWallet = null;
 let cachedContract = null;
@@ -56,19 +59,38 @@ function disableMockMode() {
   mockAccess.clear();
   mockRecords.clear();
   mockRecordCounter = 0;
+  try {
+    const db = getDb();
+    db.prepare('DELETE FROM access_permissions').run();
+  } catch {}
 }
 
 function isMockMode() {
-  return mockModeEnabled;
+  return mockModeEnabled || process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
 }
 
 function setMockAccess(patientAddress, providerAddress, granted) {
-  const key = `${patientAddress.toLowerCase()}:${providerAddress.toLowerCase()}`;
+  const p = patientAddress.toLowerCase();
+  const d = providerAddress.toLowerCase();
+  const key = `${p}:${d}`;
   mockAccess.set(key, Boolean(granted));
+  try {
+    const db = getDb();
+    const stmt = db.prepare(`
+      INSERT INTO access_permissions (id, patient_address, provider_address, doctor_address, is_granted, status, tx_hash, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(patient_address, provider_address) DO UPDATE SET
+        doctor_address = excluded.doctor_address,
+        is_granted = excluded.is_granted,
+        status = excluded.status,
+        updated_at = excluded.updated_at
+    `);
+    stmt.run(randomUUID(), p, d, d, granted ? 1 : 0, granted ? 'ACTIVE' : 'REVOKED', null, new Date().toISOString());
+  } catch {}
 }
 
 function assertReady() {
-  if (mockModeEnabled) return;
+  if (isMockMode()) return;
   if (!ethers) {
     throw new Error(
       "Blockchain features require 'ethers' to be installed. Run 'npm install' in backend/."
@@ -108,7 +130,7 @@ function getContract() {
 }
 
 async function addRecordOnChain(cid, patientAddress = '0x0000000000000000000000000000000000000001') {
-  if (mockModeEnabled) {
+  if (isMockMode()) {
     mockRecordCounter++;
     const recordId = mockRecordCounter;
     mockRecords.set(recordId, {
@@ -126,7 +148,7 @@ async function addRecordOnChain(cid, patientAddress = '0x00000000000000000000000
 }
 
 async function grantAccessOnChain(providerAddress, patientAddress = null) {
-  if (mockModeEnabled) {
+  if (isMockMode()) {
     if (patientAddress) {
       setMockAccess(patientAddress, providerAddress, true);
     }
@@ -139,7 +161,7 @@ async function grantAccessOnChain(providerAddress, patientAddress = null) {
 }
 
 async function revokeAccessOnChain(providerAddress, patientAddress = null) {
-  if (mockModeEnabled) {
+  if (isMockMode()) {
     if (patientAddress) {
       setMockAccess(patientAddress, providerAddress, false);
     }
@@ -152,23 +174,39 @@ async function revokeAccessOnChain(providerAddress, patientAddress = null) {
 }
 
 async function hasAccessOnChain(patientAddress, providerAddress) {
-  if (mockModeEnabled) {
-    const key = `${patientAddress.toLowerCase()}:${providerAddress.toLowerCase()}`;
-    return mockAccess.get(key) === true;
+  if (isMockMode()) {
+    const p = patientAddress.toLowerCase();
+    const d = providerAddress.toLowerCase();
+    const key = `${p}:${d}`;
+    if (mockAccess.has(key)) {
+      return mockAccess.get(key) === true;
+    }
+    try {
+      const db = getDb();
+      const row = db.prepare(
+        "SELECT is_granted, status FROM access_permissions WHERE patient_address = ? AND (provider_address = ? OR doctor_address = ?) AND (status = 'ACTIVE' OR is_granted = 1)"
+      ).get(p, d, d);
+      if (row) {
+        const granted = row.status === 'ACTIVE' || row.is_granted === 1;
+        mockAccess.set(key, granted);
+        return granted;
+      }
+    } catch {}
+    return false;
   }
   const contract = getContract();
   return contract.hasAccess(patientAddress, providerAddress);
 }
 
 async function getRoleOnChain(address) {
-  if (mockModeEnabled) return 1;
+  if (isMockMode()) return 1;
   const contract = getContract();
   const role = await contract.getRole(address);
   return Number(role); // 0 None, 1 Patient, 2 Doctor, 3 Hospital
 }
 
 async function getRecordOnChain(recordId) {
-  if (mockModeEnabled) {
+  if (isMockMode()) {
     const r = mockRecords.get(Number(recordId));
     if (!r) throw new Error('Record does not exist');
     return r;

@@ -15,6 +15,7 @@ const keyExchangeService = require('../services/crypto/keyExchangeService');
 const publicKeyRegistry = require('../services/crypto/publicKeyRegistry');
 const devKeyVault = require('../services/crypto/devKeyVault');
 const { auditService, AUDIT_ACTIONS, AUDIT_RESULTS } = require('../services/auditService');
+const { getDb } = require('../database/db');
 
 function validateUploadInput({ patientId, filename, mimeType, fileBuffer }) {
   if (!patientId) return 'patientId is required.';
@@ -70,6 +71,7 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
 
   const record = recordService.createRecord({
     patientId,
+    patientAddress: patient.walletAddress || null,
     originalFilename: filename,
     mimeType,
     sizeBytes: fileBuffer.length,
@@ -200,7 +202,8 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
   }
 
   if (isProvider) {
-    if (!patient || !patient.walletAddress || !requester.walletAddress) {
+    const recordPatientAddress = record.patientAddress || (patient && patient.walletAddress);
+    if (!recordPatientAddress || !requester.walletAddress) {
       auditService.logEvent({
         action: AUDIT_ACTIONS.ACCESS_DENIED,
         actorId: requester.id,
@@ -217,8 +220,43 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
       };
     }
 
+    // 1. Backend SQLite access_permissions status verification
+    const db = getDb();
+    const pAddr = recordPatientAddress.toLowerCase();
+    const dAddr = requester.walletAddress.toLowerCase();
+    let isPermittedInDb = false;
     try {
-      const hasAccess = await blockchainService.hasAccessOnChain(patient.walletAddress, requester.walletAddress);
+      const permRow = db.prepare(`
+        SELECT status, is_granted FROM access_permissions
+        WHERE lower(patient_address) = ?
+          AND (lower(doctor_address) = ? OR lower(provider_address) = ?)
+          AND (status = 'ACTIVE' OR is_granted = 1)
+      `).get(pAddr, dAddr, dAddr);
+      if (permRow && (permRow.status === 'ACTIVE' || permRow.is_granted === 1)) {
+        isPermittedInDb = true;
+      }
+    } catch {}
+
+    if (!isPermittedInDb && blockchainService.isMockMode()) {
+      auditService.logEvent({
+        action: AUDIT_ACTIONS.ACCESS_DENIED,
+        actorId: requester.id,
+        actorName: requester.name,
+        actorRole: requester.role,
+        patientId: record.patientId,
+        recordId: record.id,
+        result: AUDIT_RESULTS.DENIED,
+        details: `Denied: No active access permission found for doctor ${requester.name} on record ${record.id}`,
+      });
+      return {
+        statusCode: 403,
+        body: { error: 'Access denied: On-chain authorization check failed.' },
+      };
+    }
+
+    // 2. Smart contract hasAccess verification using record-owned patient address
+    try {
+      const hasAccess = await blockchainService.hasAccessOnChain(recordPatientAddress, requester.walletAddress);
       if (!hasAccess) {
         auditService.logEvent({
           action: AUDIT_ACTIONS.ACCESS_DENIED,
@@ -265,7 +303,7 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
         providerPrivateKey = keyPair.privateKey;
       }
 
-      const wrappedForProvider = keyExchangeService.wrapAesKey(rawFileKey, providerPublicKey);
+      const wrappedForProvider = keyExchangeService.reencryptFileKeyForDoctor(rawFileKey, providerPublicKey);
       const recoveredFileKey = keyExchangeService.unwrapAesKey(wrappedForProvider, providerPrivateKey);
 
       const iv = encryptedBuffer.subarray(0, 12);

@@ -14,6 +14,8 @@ const { ROLES } = require('../constants/roles');
 const { isPlausibleAddress } = require('../constants/blockchain');
 const blockchainService = require('../services/blockchain/blockchainService');
 const { auditService, AUDIT_ACTIONS, AUDIT_RESULTS } = require('../services/auditService');
+const { getDb } = require('../database/db');
+const crypto = require('crypto');
 
 function resolvePatient(patientId) {
   const patient = userService.getUserById(patientId);
@@ -67,6 +69,25 @@ async function grantAccess({ patientId, providerId }) {
       provider.walletAddress,
       patient.walletAddress
     );
+
+    // Sync to SQLite access_permissions table
+    try {
+      const db = getDb();
+      const p = patient.walletAddress.toLowerCase();
+      const d = provider.walletAddress.toLowerCase();
+      const stmt = db.prepare(`
+        INSERT INTO access_permissions (id, patient_address, provider_address, doctor_address, is_granted, status, tx_hash, updated_at)
+        VALUES (?, ?, ?, ?, 1, 'ACTIVE', ?, ?)
+        ON CONFLICT(patient_address, provider_address) DO UPDATE SET
+          doctor_address = excluded.doctor_address,
+          is_granted = 1,
+          status = 'ACTIVE',
+          tx_hash = excluded.tx_hash,
+          updated_at = excluded.updated_at
+      `);
+      stmt.run(crypto.randomUUID(), p, d, d, txHash || null, new Date().toISOString());
+    } catch {}
+
     auditService.logEvent({
       action: AUDIT_ACTIONS.ACCESS_GRANTED,
       actorId: patient.id,
@@ -107,6 +128,20 @@ async function revokeAccess({ patientId, providerId }) {
       provider.walletAddress,
       patient.walletAddress
     );
+
+    // Sync to SQLite access_permissions table
+    try {
+      const db = getDb();
+      const p = patient.walletAddress.toLowerCase();
+      const d = provider.walletAddress.toLowerCase();
+      const stmt = db.prepare(`
+        UPDATE access_permissions
+        SET is_granted = 0, status = 'REVOKED', tx_hash = ?, updated_at = ?
+        WHERE lower(patient_address) = ? AND (lower(provider_address) = ? OR lower(doctor_address) = ?)
+      `);
+      stmt.run(txHash || null, new Date().toISOString(), p, d, d);
+    } catch {}
+
     auditService.logEvent({
       action: AUDIT_ACTIONS.ACCESS_REVOKED,
       actorId: patient.id,
@@ -162,4 +197,154 @@ async function getAccessStatus({ patientId, providerId }) {
   }
 }
 
-module.exports = { grantAccess, revokeAccess, getAccessStatus };
+function getDoctorPublicInfo(doctorId) {
+  if (!doctorId || typeof doctorId !== 'string') {
+    return { statusCode: 400, body: { error: 'Doctor ID is required.' } };
+  }
+  const doctor = userService.getDoctorByDoctorId(doctorId);
+  if (!doctor) {
+    return { statusCode: 404, body: { error: `No registered doctor found with ID "${doctorId}".` } };
+  }
+  return {
+    statusCode: 200,
+    body: {
+      doctor: {
+        id: doctor.id,
+        name: doctor.name,
+        doctorId: doctor.doctorId,
+        role: doctor.role,
+        hasWallet: Boolean(doctor.walletAddress),
+        walletAddress: doctor.walletAddress,
+        status: doctor.accountStatus || 'ACTIVE',
+      },
+    },
+  };
+}
+
+async function grantAccessByDoctorId({ patientId, doctorId }) {
+  if (!patientId || !doctorId) {
+    return { statusCode: 400, body: { error: 'patientId and doctorId are both required.' } };
+  }
+  const doctor = userService.getDoctorByDoctorId(doctorId);
+  if (!doctor) {
+    return { statusCode: 404, body: { error: `No registered doctor found with ID "${doctorId}".` } };
+  }
+  return grantAccess({ patientId, providerId: doctor.id });
+}
+
+async function revokeAccessByDoctorId({ patientId, doctorId }) {
+  if (!patientId || !doctorId) {
+    return { statusCode: 400, body: { error: 'patientId and doctorId are both required.' } };
+  }
+  const doctor = userService.getDoctorByDoctorId(doctorId);
+  if (!doctor) {
+    return { statusCode: 404, body: { error: `No registered doctor found with ID "${doctorId}".` } };
+  }
+  return revokeAccess({ patientId, providerId: doctor.id });
+}
+
+async function getPatientAuthorizedDoctors(patientId) {
+  if (!patientId) {
+    return { statusCode: 400, body: { error: 'patientId is required.' } };
+  }
+  const patient = userService.getUserById(patientId);
+  if (!patient) {
+    return { statusCode: 404, body: { error: 'Patient not found.' } };
+  }
+
+  if (!patient.walletAddress) {
+    return { statusCode: 200, body: { authorizedDoctors: [] } };
+  }
+
+  const db = getDb();
+  const patientWallet = patient.walletAddress.toLowerCase();
+  const rows = db.prepare(`
+    SELECT ap.*, u.id AS doctor_user_id, u.name AS doctor_name, u.doctor_id, u.wallet_address AS doctor_wallet
+    FROM access_permissions ap
+    LEFT JOIN users u ON lower(u.wallet_address) = lower(ap.doctor_address) AND u.role = 'DOCTOR'
+    WHERE lower(ap.patient_address) = ?
+    ORDER BY ap.updated_at DESC
+  `).all(patientWallet);
+
+  const authorizedDoctors = [];
+  for (const row of rows) {
+    let onChainGranted = row.status === 'ACTIVE' || row.is_granted === 1;
+    if (blockchainService.isMockMode()) {
+      try {
+        onChainGranted = await blockchainService.hasAccessOnChain(patient.walletAddress, row.doctor_wallet || row.doctor_address);
+      } catch {}
+    }
+    authorizedDoctors.push({
+      doctorId: row.doctor_id || ('DOC-' + (row.doctor_address ? row.doctor_address.slice(2, 8).toUpperCase() : 'UNKNOWN')),
+      doctorUserId: row.doctor_user_id,
+      doctorName: row.doctor_name || 'Dr. ' + (row.doctor_address ? row.doctor_address.slice(0, 8) + '...' : 'Unknown'),
+      doctorAddress: row.doctor_address,
+      status: onChainGranted ? 'ACTIVE' : 'REVOKED',
+      grantedAt: row.updated_at,
+      txHash: row.tx_hash,
+    });
+  }
+
+  return { statusCode: 200, body: { authorizedDoctors } };
+}
+
+async function getAuthorizedPatientsForDoctor(providerId) {
+  if (!providerId) {
+    return { statusCode: 400, body: { error: 'providerId is required.' } };
+  }
+  const doctor = userService.getUserById(providerId);
+  if (!doctor || doctor.role !== ROLES.DOCTOR) {
+    return { statusCode: 403, body: { error: 'Only registered doctors can view authorized patients.' } };
+  }
+
+  if (!doctor.walletAddress) {
+    return { statusCode: 200, body: { authorizedPatients: [] } };
+  }
+
+  const db = getDb();
+  const doctorWallet = doctor.walletAddress.toLowerCase();
+  const rows = db.prepare(`
+    SELECT DISTINCT u.id AS patient_id, u.name AS patient_name, ap.patient_address, ap.updated_at, ap.status, ap.tx_hash,
+           (SELECT COUNT(*) FROM records r WHERE r.patient_id = u.id) AS record_count
+    FROM access_permissions ap
+    JOIN users u ON lower(u.wallet_address) = lower(ap.patient_address) AND u.role = 'PATIENT'
+    WHERE (lower(ap.doctor_address) = ? OR lower(ap.provider_address) = ?)
+      AND (ap.status = 'ACTIVE' OR ap.is_granted = 1)
+    ORDER BY ap.updated_at DESC
+  `).all(doctorWallet, doctorWallet);
+
+  const authorizedPatients = [];
+  for (const row of rows) {
+    let hasAccess = true;
+    if (blockchainService.isMockMode() || blockchainService.isBlockchainConfigured()) {
+      try {
+        hasAccess = await blockchainService.hasAccessOnChain(row.patient_address, doctor.walletAddress);
+      } catch {
+        hasAccess = row.status === 'ACTIVE';
+      }
+    }
+    if (hasAccess) {
+      authorizedPatients.push({
+        patientId: row.patient_id,
+        patientName: row.patient_name,
+        patientAddress: row.patient_address,
+        grantedAt: row.updated_at,
+        recordCount: row.record_count,
+        txHash: row.tx_hash,
+      });
+    }
+  }
+
+  return { statusCode: 200, body: { authorizedPatients } };
+}
+
+module.exports = {
+  grantAccess,
+  revokeAccess,
+  getAccessStatus,
+  getDoctorPublicInfo,
+  grantAccessByDoctorId,
+  revokeAccessByDoctorId,
+  getPatientAuthorizedDoctors,
+  getAuthorizedPatientsForDoctor,
+};

@@ -11,29 +11,37 @@ const { randomUUID } = require('crypto');
 
 class MedicalRecord {
   constructor({
+    id,
     patientId,
+    patientAddress,
     originalFilename,
     mimeType,
     sizeBytes,
     cid,
-    ipfsMode, // 'pinata' | 'mock'
+    ipfsMode, // 'kubo' | 'mock'
     wrappedFileKey,
+    txHash,
+    onChainRecordId,
+    uploadedAt,
+    createdAt,
   }) {
     if (!patientId) throw new Error('MedicalRecord requires a patientId.');
     if (!cid) throw new Error('MedicalRecord requires a cid.');
     if (!wrappedFileKey) throw new Error('MedicalRecord requires a wrappedFileKey.');
 
-    this.id = randomUUID();
+    this.id = id || randomUUID();
     this.patientId = patientId;
+    this.patientAddress = patientAddress || arguments[0].patientAddress || null;
     this.originalFilename = originalFilename;
     this.mimeType = mimeType;
     this.sizeBytes = sizeBytes;
     this.cid = cid;
     this.ipfsMode = ipfsMode;
     this.wrappedFileKey = wrappedFileKey; // NEVER exposed via toPublicMetadata()
-    this.txHash = arguments[0].txHash || null;
-    this.onChainRecordId = arguments[0].onChainRecordId || null;
-    this.uploadedAt = new Date().toISOString();
+    this.txHash = txHash || arguments[0].txHash || null;
+    this.onChainRecordId = onChainRecordId || arguments[0].onChainRecordId || null;
+    this.uploadedAt = uploadedAt || new Date().toISOString();
+    this.createdAt = createdAt || this.uploadedAt;
   }
 
   // Metadata safe to return via the API — excludes wrappedFileKey.
@@ -41,6 +49,7 @@ class MedicalRecord {
     return {
       id: this.id,
       patientId: this.patientId,
+      patientAddress: this.patientAddress,
       originalFilename: this.originalFilename,
       mimeType: this.mimeType,
       sizeBytes: this.sizeBytes,

@@ -21,6 +21,12 @@ backend/dist/
 # ===== Module 6: local mock-IPFS storage (runtime-generated, not source) =====
 backend/storage/mock-ipfs/
 
+# ===== Database =====
+backend/database/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
 # ===== Hardhat / Blockchain =====
 blockchain/cache/
 blockchain/artifacts/

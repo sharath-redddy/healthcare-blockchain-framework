@@ -97,9 +97,32 @@ export async function getCurrentChainId() {
   return parseInt(hexId, 16);
 }
 
+const KNOWN_NETWORKS = {
+  31337: {
+    chainId: '0x7a69',
+    chainName: 'Hardhat Localhost',
+    nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
+    rpcUrls: ['http://127.0.0.1:8545'],
+  },
+  80002: {
+    chainId: '0x13882',
+    chainName: 'Polygon Amoy Testnet',
+    nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+    rpcUrls: ['https://rpc-amoy.polygon.technology'],
+    blockExplorerUrls: ['https://amoy.polygonscan.com'],
+  },
+  11155111: {
+    chainId: '0xaa36a7',
+    chainName: 'Sepolia Testnet',
+    nativeCurrency: { name: 'SepoliaETH', symbol: 'ETH', decimals: 18 },
+    rpcUrls: ['https://rpc.sepolia.org'],
+    blockExplorerUrls: ['https://sepolia.etherscan.io'],
+  },
+};
+
 /**
  * Checks if MetaMask is on the expected chain (VITE_CHAIN_ID).
- * If not, prompts MetaMask to switch. Throws if user rejects or switch fails.
+ * If not, prompts MetaMask to switch or automatically add the network.
  */
 export async function ensureCorrectNetwork() {
   const chainId = await getCurrentChainId();
@@ -113,6 +136,17 @@ export async function ensureCorrectNetwork() {
     });
   } catch (err) {
     // Error code 4902 = chain not added to MetaMask yet
+    if (err.code === 4902 && KNOWN_NETWORKS[EXPECTED_CHAIN_ID]) {
+      try {
+        await window.ethereum.request({
+          method: 'wallet_addEthereumChain',
+          params: [KNOWN_NETWORKS[EXPECTED_CHAIN_ID]],
+        });
+        return;
+      } catch (addErr) {
+        throw new Error(`Failed to add network ${EXPECTED_CHAIN_ID} to MetaMask: ${addErr.message}`);
+      }
+    }
     if (err.code === 4902) {
       throw new Error(
         `Network with chain ID ${EXPECTED_CHAIN_ID} is not configured in MetaMask. ` +
@@ -143,7 +177,6 @@ export async function ensureCorrectNetwork() {
  */
 export async function getAuthenticatedWallet() {
   const address = await connectWallet();
-  await ensureCorrectNetwork();
 
   // Step 1: Get challenge from backend
   const challengeRes = await fetch(`${API_BASE_URL}/api/auth/challenge`, {
@@ -285,6 +318,14 @@ export async function addRecordOnChain(cid) {
  * @param {string} providerAddress - The doctor's wallet address
  */
 export async function grantAccessOnChain(providerAddress) {
+  if (
+    !providerAddress ||
+    typeof providerAddress !== 'string' ||
+    !providerAddress.startsWith('0x') ||
+    providerAddress.length !== 42
+  ) {
+    throw new Error(`Invalid target doctor wallet address: "${providerAddress}". Must be a valid 20-byte hex address.`);
+  }
   const contract = await getSignerContract();
   const tx = await contract.grantAccess(providerAddress);
   const receipt = await tx.wait();
@@ -296,6 +337,14 @@ export async function grantAccessOnChain(providerAddress) {
  * @param {string} providerAddress - The doctor's wallet address
  */
 export async function revokeAccessOnChain(providerAddress) {
+  if (
+    !providerAddress ||
+    typeof providerAddress !== 'string' ||
+    !providerAddress.startsWith('0x') ||
+    providerAddress.length !== 42
+  ) {
+    throw new Error(`Invalid target doctor wallet address: "${providerAddress}". Must be a valid 20-byte hex address.`);
+  }
   const contract = await getSignerContract();
   const tx = await contract.revokeAccess(providerAddress);
   const receipt = await tx.wait();

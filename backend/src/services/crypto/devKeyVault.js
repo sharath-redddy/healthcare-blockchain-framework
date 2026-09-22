@@ -1,31 +1,59 @@
-// Module 10 — LOCAL DEVELOPMENT / PROTOTYPE ONLY.
+// Module 10 — LOCAL DEVELOPMENT / PROTOTYPE ONLY (Persistent SQLite Implementation)
 //
-// Stores generated private keys in-memory, server-side, purely for
-// prototype/demo convenience (so a simulated "doctor" has some private
-// key to unwrap a key with, without a real client-side wallet/key
-// manager existing yet). This is explicitly NOT production-grade key
-// custody: in a real system the keypair would be generated in the
-// recipient's own browser/device and the private key would never touch
-// the server at all. That infrastructure does not exist yet in this
-// project — documented here rather than pretended away (see
-// docs/architecture.md, Module 10 section).
-//
-// Nothing in this file is ever imported by code that builds an API
-// response body — routes/keyRoutes.js only calls this to store a key
-// immediately after generation, never to read-and-return one.
+// Stores generated private keys securely in the database for prototype convenience.
+// MANDATORY SECURITY RULE: Private keys are NEVER stored in plaintext in the database.
+// They are encrypted using AES-256-GCM envelope encryption under the master key.
 
-const vault = new Map(); // userId -> privateKeyPem
+const { getMasterKey } = require('./keyManager');
+const { encryptBuffer, decryptBuffer } = require('./aesService');
+const { getDb } = require('../../database/db');
+
+const IV_LENGTH = 12;
+const AUTH_TAG_LENGTH = 16;
 
 function storePrivateKey(userId, privateKeyPem) {
-  vault.set(userId, privateKeyPem);
+  const masterKey = getMasterKey();
+  const { iv, authTag, ciphertext } = encryptBuffer(
+    Buffer.from(privateKeyPem, 'utf8'),
+    masterKey
+  );
+  const encryptedPayload = Buffer.concat([iv, authTag, ciphertext]).toString('base64');
+
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO dev_private_keys (user_id, encrypted_private_key, created_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      encrypted_private_key = excluded.encrypted_private_key,
+      created_at = excluded.created_at
+  `);
+  stmt.run(userId, encryptedPayload, new Date().toISOString());
 }
 
 function getPrivateKey(userId) {
-  return vault.get(userId) || null;
+  if (!userId) return null;
+  const db = getDb();
+  const stmt = db.prepare('SELECT encrypted_private_key FROM dev_private_keys WHERE user_id = ?');
+  const row = stmt.get(userId);
+  if (!row || !row.encrypted_private_key) return null;
+
+  try {
+    const raw = Buffer.from(row.encrypted_private_key, 'base64');
+    const iv = raw.subarray(0, IV_LENGTH);
+    const authTag = raw.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
+    const ciphertext = raw.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
+    const masterKey = getMasterKey();
+    const decrypted = decryptBuffer({ iv, authTag, ciphertext }, masterKey);
+    return decrypted.toString('utf8');
+  } catch (err) {
+    console.error(`Failed to decrypt private key for user ${userId}:`, err.message);
+    return null;
+  }
 }
 
 function clearVault() {
-  vault.clear();
+  const db = getDb();
+  db.prepare('DELETE FROM dev_private_keys').run();
 }
 
 module.exports = { storePrivateKey, getPrivateKey, clearVault };

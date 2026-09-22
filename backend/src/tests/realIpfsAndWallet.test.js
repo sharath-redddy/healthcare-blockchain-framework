@@ -83,22 +83,18 @@ suite('isValidCid — CID format validation');
 
 // ── IPFS Mode Selection Tests ─────────────────────────────────────────────────
 
+// ── IPFS Mode Selection Tests ─────────────────────────────────────────────────
+
 suite('getMode() — IPFS provider selection');
 
 {
   const savedEnv = {
     IPFS_PROVIDER: process.env.IPFS_PROVIDER,
-    PINATA_JWT: process.env.PINATA_JWT,
-    PINATA_API_KEY: process.env.PINATA_API_KEY,
-    PINATA_API_SECRET: process.env.PINATA_API_SECRET,
+    KUBO_API_URL: process.env.KUBO_API_URL,
   };
 
   function resetEnv() {
     delete process.env.IPFS_PROVIDER;
-    delete process.env.PINATA_JWT;
-    delete process.env.PINATA_API_KEY;
-    delete process.env.PINATA_API_SECRET;
-    // Clear require cache so getMode() re-reads env
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
   }
 
@@ -110,114 +106,85 @@ suite('getMode() — IPFS provider selection');
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
   }
 
-  await test('defaults to mock when no credentials set', async () => {
+  await test('defaults to mock when IPFS_PROVIDER is unset', async () => {
     resetEnv();
     const { getMode } = require('../services/ipfs/ipfsService');
     assert.strictEqual(getMode(), 'mock');
     restoreEnv();
   });
 
-  await test('returns pinata when PINATA_JWT is set', async () => {
+  await test('returns kubo when IPFS_PROVIDER=kubo', async () => {
     resetEnv();
-    process.env.PINATA_JWT = 'test-jwt-token';
+    process.env.IPFS_PROVIDER = 'kubo';
     const { getMode } = require('../services/ipfs/ipfsService');
-    assert.strictEqual(getMode(), 'pinata');
+    assert.strictEqual(getMode(), 'kubo');
     restoreEnv();
   });
 
-  await test('returns pinata when PINATA_API_KEY+SECRET are set', async () => {
-    resetEnv();
-    process.env.PINATA_API_KEY = 'key123';
-    process.env.PINATA_API_SECRET = 'secret456';
-    const { getMode } = require('../services/ipfs/ipfsService');
-    assert.strictEqual(getMode(), 'pinata');
-    restoreEnv();
-  });
-
-  await test('IPFS_PROVIDER=pinata overrides credential detection', async () => {
-    resetEnv();
-    process.env.IPFS_PROVIDER = 'pinata';
-    // No credentials set — mode should still be 'pinata' (will throw at upload time)
-    const { getMode } = require('../services/ipfs/ipfsService');
-    assert.strictEqual(getMode(), 'pinata');
-    restoreEnv();
-  });
-
-  await test('IPFS_PROVIDER=mock forces mock even if credentials present', async () => {
+  await test('returns mock when IPFS_PROVIDER=mock', async () => {
     resetEnv();
     process.env.IPFS_PROVIDER = 'mock';
-    process.env.PINATA_JWT = 'some-jwt';
     const { getMode } = require('../services/ipfs/ipfsService');
     assert.strictEqual(getMode(), 'mock');
     restoreEnv();
   });
 
-  await test('IPFS_PROVIDER=PINATA (uppercase) still works', async () => {
+  await test('IPFS_PROVIDER=KUBO (uppercase) still works', async () => {
     resetEnv();
-    process.env.IPFS_PROVIDER = 'PINATA';
+    process.env.IPFS_PROVIDER = 'KUBO';
     const { getMode } = require('../services/ipfs/ipfsService');
-    assert.strictEqual(getMode(), 'pinata');
+    assert.strictEqual(getMode(), 'kubo');
     restoreEnv();
   });
 }
 
-// ── Pinata Upload: No Silent Fallback ────────────────────────────────────────
+// ── Kubo Upload: No Silent Fallback When Daemon Offline ────────────────────────
 
-suite('uploadEncryptedFile — no silent fallback when pinata mode + no credentials');
+suite('uploadEncryptedFile — no silent fallback when kubo node unreachable');
 
 {
-  const savedEnv = {
-    IPFS_PROVIDER: process.env.IPFS_PROVIDER,
-    PINATA_JWT: process.env.PINATA_JWT,
-  };
-
-  await test('throws explicit error when IPFS_PROVIDER=pinata but no credentials', async () => {
-    delete process.env.PINATA_JWT;
-    delete process.env.PINATA_API_KEY;
-    delete process.env.PINATA_API_SECRET;
-    process.env.IPFS_PROVIDER = 'pinata';
+  await test('throws explicit 503 error when IPFS_PROVIDER=kubo but node is offline', async () => {
+    process.env.IPFS_PROVIDER = 'kubo';
+    process.env.KUBO_API_URL = 'http://127.0.0.1:5999'; // inactive port
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
     const { uploadEncryptedFile } = require('../services/ipfs/ipfsService');
 
     let threw = false;
+    let statusCode = 0;
     try {
-      await uploadEncryptedFile(Buffer.from('test'), 'test.pdf');
+      await uploadEncryptedFile(Buffer.from('test data'), 'test.pdf');
     } catch (err) {
       threw = true;
+      statusCode = err.statusCode;
       assert.ok(
-        err.message.includes('no credentials are configured'),
-        `Expected credential error, got: ${err.message}`
+        err.message.includes('Local Kubo IPFS node is unreachable'),
+        `Expected unreachable error, got: ${err.message}`
       );
     }
-    assert.ok(threw, 'Expected uploadEncryptedFile to throw when pinata+no-credentials');
+    assert.ok(threw, 'Expected uploadEncryptedFile to throw when kubo daemon offline');
+    assert.strictEqual(statusCode, 503, 'Expected status code 503');
 
-    // Restore
-    if (savedEnv.PINATA_JWT) process.env.PINATA_JWT = savedEnv.PINATA_JWT;
-    else delete process.env.PINATA_JWT;
-    if (savedEnv.IPFS_PROVIDER) process.env.IPFS_PROVIDER = savedEnv.IPFS_PROVIDER;
-    else delete process.env.IPFS_PROVIDER;
+    // Clean up
+    delete process.env.KUBO_API_URL;
+    process.env.IPFS_PROVIDER = 'kubo';
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
   });
 }
 
-// ── Pinata Upload Timeout ─────────────────────────────────────────────────────
+// ── Kubo Upload Timeout ───────────────────────────────────────────────────────
 
-suite('uploadToPinata — AbortController timeout');
+suite('uploadToKubo — AbortController timeout');
 
 {
   await test('throws timeout error when fetch takes too long', async () => {
-    // Mock global fetch to simulate a hanging request
     const originalFetch = global.fetch;
     global.fetch = () => new Promise((_, reject) => {
-      // Simulate the AbortError that fetch throws on controller.abort()
       const err = new Error('The operation was aborted');
       err.name = 'AbortError';
-      // Reject immediately to simulate the abort
       setTimeout(() => reject(err), 5);
     });
 
-    delete process.env.IPFS_PROVIDER;
-    process.env.PINATA_JWT = 'mock-jwt';
+    process.env.IPFS_PROVIDER = 'kubo';
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
     const { uploadEncryptedFile } = require('../services/ipfs/ipfsService');
 
@@ -233,10 +200,30 @@ suite('uploadToPinata — AbortController timeout');
       `Expected timeout/abort error, got: "${errorMsg}"`
     );
 
-    // Restore
     global.fetch = originalFetch;
-    delete process.env.PINATA_JWT;
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
+  });
+}
+
+// ── Live Kubo Round-Trip (when daemon running) ────────────────────────────────
+
+suite('Live Kubo IPFS round-trip');
+
+{
+  await test('uploads and retrieves encrypted buffer through real local Kubo daemon', async () => {
+    process.env.IPFS_PROVIDER = 'kubo';
+    process.env.KUBO_API_URL = 'http://127.0.0.1:5001';
+    delete require.cache[require.resolve('../services/ipfs/ipfsService')];
+    const { uploadEncryptedFile, retrieveEncryptedFile, isValidCid } = require('../services/ipfs/ipfsService');
+
+    const originalData = Buffer.from('AES_GCM_ENCRYPTED_PAYLOAD_TEST_42');
+    const { cid, mode } = await uploadEncryptedFile(originalData, 'record.bin');
+
+    assert.strictEqual(mode, 'kubo', 'mode should be kubo');
+    assert.ok(isValidCid(cid), `CID "${cid}" should be a valid IPFS CID`);
+
+    const retrieved = await retrieveEncryptedFile(cid, mode);
+    assert.ok(retrieved.equals(originalData), 'retrieved buffer should match original buffer byte-for-byte');
   });
 }
 
@@ -430,10 +417,7 @@ suite('Mock IPFS round-trip');
 
 {
   await test('upload and retrieve encrypted buffer in mock mode', async () => {
-    delete process.env.IPFS_PROVIDER;
-    delete process.env.PINATA_JWT;
-    delete process.env.PINATA_API_KEY;
-    delete process.env.PINATA_API_SECRET;
+    process.env.IPFS_PROVIDER = 'mock';
     delete require.cache[require.resolve('../services/ipfs/ipfsService')];
 
     const { uploadEncryptedFile, retrieveEncryptedFile, getMode } = require('../services/ipfs/ipfsService');
