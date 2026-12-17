@@ -23,6 +23,7 @@ const { parseMultipart } = require('./utils/multipart');
 const { MAX_UPLOAD_SIZE_BYTES, MULTIPART_BODY_OVERHEAD_BYTES } = require('./constants/fileValidation');
 const { ROLES } = require('./constants/roles');
 
+const operations = require('./services/blockchain/operations');
 const { createGuard } = require('./middleware/httpSecurity');
 const { getRecordById } = require('./services/recordService');
 
@@ -165,6 +166,23 @@ function createServer({ deliverReset } = {}) {
         return sendJson(res, userRoutes.listDoctors(), req);
       }
 
+      if (req.method === 'GET' && pathname === '/api/chain') {
+        return sendJson(res, { statusCode: 200, body: { ...operations.config(), role: req.user.role } });
+      }
+      if (pathname === '/api/chain/operations' || pathname.startsWith('/api/chain/operations/')) {
+        if (req.user.role !== ROLES.PATIENT) {
+          return sendJson(res, { statusCode: 403, body: { error: 'Patient account required.' } });
+        }
+        if (req.method === 'GET' && pathname === '/api/chain/operations') {
+          const pending = operations.list(req.user.id).map(operations.describe);
+          return sendJson(res, { statusCode: 200, body: { pending } });
+        }
+        const match = pathname.match(/^\/api\/chain\/operations\/([a-f0-9-]+)$/);
+        if (req.method === 'POST' && match) {
+          return sendJson(res, await operations.confirm(req.user.id, match[1], await readJsonBody(req)));
+        }
+      }
+
       // ---- Module 4/5/6: medical record upload / list / verification download ----
       if (req.method === 'POST' && pathname === '/api/records/upload') {
         const rawBody = await readRawBody(req, MAX_UPLOAD_SIZE_BYTES + MULTIPART_BODY_OVERHEAD_BYTES);
@@ -300,6 +318,8 @@ function createServer({ deliverReset } = {}) {
 
         const denied = userRoutes.consumeProof(req, payload.walletAddress);
         if (denied) return sendJson(res, denied);
+        const issue = await operations.validateRole(payload.walletAddress, req.user.role);
+        if (issue) return sendJson(res, issue);
         return sendJson(res, userRoutes.linkWallet(walletLinkMatch[1], payload.walletAddress), req);
       }
 
@@ -343,6 +363,8 @@ function createServer({ deliverReset } = {}) {
         if (payload.walletAddress) {
           const denied = userRoutes.consumeProof(req, payload.walletAddress, 'provision');
           if (denied) return sendJson(res, denied);
+          const issue = await operations.validateRole(payload.walletAddress, payload.role);
+          if (issue) return sendJson(res, issue);
         }
         const adminId = req.user.id;
         return sendJson(
@@ -398,6 +420,8 @@ function createServer({ deliverReset } = {}) {
         const adminId = req.user.id;
         const denied = userRoutes.consumeProof(req, payload.walletAddress);
         if (denied) return sendJson(res, denied);
+        const issue = await operations.validateRole(payload.walletAddress, req.user.role);
+        if (issue) return sendJson(res, issue);
         return sendJson(res, userRoutes.linkWallet(adminId, payload.walletAddress), req);
       }
 

@@ -20,20 +20,19 @@ import {
 import AuditView from './AuditView';
 import WalletConnect from './WalletConnect';
 import DoctorAccessManagement from './DoctorAccessManagement';
-import {
-  isMetaMaskInstalled,
-  addRecordOnChain,
-} from '../services/web3Service';
+import { openOperations, checkOperation } from '../api/transactions';
 
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelectSubTab }) {
+function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTab, onSelectSubTab }) {
   const patientId = currentUser?.id;
   const [patientWallet, setPatientWallet] = useState(currentUser?.walletAddress || null);
   const [walletInput, setWalletInput] = useState('');
+  const [pending, setPending] = useState([]);
+  const [refresh, setRefresh] = useState(0);
   const [records, setRecords] = useState([]);
   const [file, setFile] = useState(null);
   const [auditEvents, setAuditEvents] = useState([]);
@@ -78,6 +77,37 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
   useEffect(() => {
     loadPatientData();
   }, [loadPatientData]);
+
+  const loadPending = useCallback(async () => {
+    if (chainMode !== 'hardhat') return;
+    try {
+      setPending((await openOperations()).pending);
+    } catch {
+      setStatusType('error');
+      setStatusMessage('Unable to check pending transactions.');
+    }
+  }, [chainMode]);
+
+  useEffect(() => { loadPending(); }, [loadPending]);
+
+  async function reconcile(op, cancel) {
+    if (cancel && !window.confirm('Only cancel if you never signed this request. A blockchain transfer cannot be undone.')) return;
+    setBusy(true);
+    try {
+      const result = await checkOperation(op.id, { cancel });
+      setStatusType(result.status === 'confirmed' ? 'success' : 'info');
+      setStatusMessage(result.status === 'confirmed' ? 'Transaction verified and saved.'
+        : result.status === 'cancelled' ? 'Unsigned request cancelled.' : 'No confirmation yet. Check again later.');
+    } catch (err) {
+      setStatusType(err.pending ? 'info' : 'error');
+      setStatusMessage(err.message);
+    } finally {
+      await loadPending();
+      await loadPatientData();
+      setRefresh(value => value + 1);
+      setBusy(false);
+    }
+  }
 
   async function handleLinkWallet(addrToLink) {
     const targetAddr = addrToLink || walletInput.trim();
@@ -124,49 +154,24 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
     setBusy(true);
     setStatusMessage(null);
     try {
-      // ── Stage 1: Off-chain — AES-256 encryption + IPFS upload ──────────
-      setStatusMessage('🔒 Stage 1/2: Encrypting file with AES-256-GCM and uploading to IPFS...');
+      setStatusMessage(chainMode === 'hardhat'
+        ? 'Encrypting and storing the file. Confirm registration with the linked wallet when prompted.'
+        : 'Encrypting and storing the file…');
       setStatusType('info');
       const record = await uploadRecord({ patientId, file });
-
-      // ── Stage 2: On-chain — MetaMask signs addRecord(cid) ──────────────
-      let onChainResult = null;
-      if (isMetaMaskInstalled() && connectedWallet) {
-        setStatusMessage(
-          `✅ Stage 1 complete (CID: ${record.cid.slice(0, 14)}...). ` +
-          `🔗 Stage 2/2: Please confirm the MetaMask transaction to register on-chain...`
-        );
-        setStatusType('info');
-        try {
-          onChainResult = await addRecordOnChain(record.cid);
-          setStatusType('success');
-          setStatusMessage(
-            `✅ Both stages complete! File encrypted → IPFS (CID: ${record.cid.slice(0, 14)}...) → ` +
-            `On-chain record #${onChainResult.recordId || '?'} (tx: ${onChainResult.txHash.slice(0, 10)}...)`
-          );
-        } catch (chainErr) {
-          setStatusType('success');
-          setStatusMessage(
-            `✅ File encrypted & uploaded to IPFS (CID: ${record.cid.slice(0, 14)}...). ` +
-            `⚠ On-chain registration skipped: ${chainErr.message}.`
-          );
-        }
-      } else {
-        setStatusType('success');
-        setStatusMessage(
-          `✅ File encrypted & uploaded to ${
-            record.isMockIpfs ? 'local mock IPFS storage' : 'IPFS'
-          } (CID: ${record.cid}). Connect MetaMask to register on-chain.`
-        );
-      }
+      setStatusType('success');
+      setStatusMessage(record.mode === 'hardhat'
+        ? `Encrypted and registered as record #${record.onChainRecordId} (tx: ${record.txHash.slice(0, 12)}…).`
+        : `${record.mode === 'mock' ? 'Mock demo' : 'Offline'} · Encrypted file saved. No real transaction sent.`);
 
       setFile(null);
       await loadPatientData();
       setActiveTab('records');
     } catch (err) {
-      setStatusType('error');
+      setStatusType(err.pending ? 'info' : 'error');
       setStatusMessage(err.message);
     } finally {
+      await loadPending();
       setBusy(false);
     }
   }
@@ -218,6 +223,14 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
           {statusMessage}
         </div>
       )}
+
+      {pending.map(op => (
+        <div key={op.id} className="portal-alert alert-info">
+          {op.method} · {op.status === 'pending' ? 'Pending' : 'Unconfirmed'} · {op.target.slice(0, 16)}…
+          <button className="portal-btn-primary" disabled={busy} onClick={() => reconcile(op, false)}>Check transaction</button>
+          {!op.txHash && <button disabled={busy} onClick={() => reconcile(op, true)}>Cancel unsigned request</button>}
+        </div>
+      ))}
 
       {/* Patient Profile & Blockchain Identity Card */}
       <div className="portal-card">
@@ -365,7 +378,7 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
                       <td>
                         {r.txHash ? (
                           <span className="tx-hash-badge" title={r.txHash}>
-                            {r.txHash.slice(0, 8)}...
+                            {r.txHash.startsWith('0xmock') ? 'Mock demo' : r.txHash.slice(0, 10) + '…'}
                           </span>
                         ) : (
                           <span className="tx-none">—</span>
@@ -405,7 +418,7 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
             <h3>Upload &amp; Encrypt Medical File</h3>
             <p className="portal-card-sub">
               <strong>Stage 1</strong>: File is AES-256-GCM encrypted on the backend and stored in IPFS.
-              {isMetaMaskInstalled() && connectedWallet && (
+              {chainMode === 'hardhat' && (
                 <> <strong>Stage 2</strong>: MetaMask will then register the CID on-chain via <code>addRecord(cid)</code>.</>
               )}
             </p>
@@ -437,8 +450,8 @@ function PatientDashboard({ connectedWallet, currentUser, activeSubTab, onSelect
       {/* 3. Access Management Tab */}
       {activeTab === 'access' && (
         <DoctorAccessManagement
-          currentUser={currentUser}
-          connectedWallet={connectedWallet}
+          key={refresh}
+          onActivity={loadPending}
         />
       )}
 

@@ -5,9 +5,9 @@ import {
   revokeAccessByDoctorId,
   fetchPatientAuthorizedDoctors,
 } from '../api/backend';
-import { grantAccessOnChain, revokeAccessOnChain } from '../services/web3Service';
 
-function DoctorAccessManagement({ connectedWallet }) {
+
+function DoctorAccessManagement({ onActivity }) {
   const [doctorIdInput, setDoctorIdInput] = useState('');
   const [verifiedDoctor, setVerifiedDoctor] = useState(null);
   const [authorizedDoctors, setAuthorizedDoctors] = useState([]);
@@ -62,28 +62,23 @@ function DoctorAccessManagement({ connectedWallet }) {
     setStatusMessage(null);
 
     try {
-      // 1. Backend SQLite Grant
-      await grantAccessByDoctorId({ doctorId: target.doctorId });
-
-      // 2. On-chain sync if MetaMask is connected
-      if (connectedWallet && target.walletAddress) {
-        try {
-          await grantAccessOnChain(target.walletAddress, connectedWallet);
-        } catch (chainErr) {
-          console.warn('Blockchain on-chain sync note:', chainErr.message);
-        }
-      }
-
+      setStatusType('info');
+      setStatusMessage('Waiting for authorization and confirmation…');
+      const result = await grantAccessByDoctorId({
+        doctorId: target.doctorId, walletAddress: target.walletAddress,
+      });
+      const label = result.mode === 'mock' ? 'Mock demo · ' : '';
       setStatusType('success');
-      setStatusMessage(`Access successfully granted to ${target.name} (${target.doctorId})!`);
+      setStatusMessage(`${label}Access successfully granted to ${target.name} (${target.doctorId})!`);
       setVerifiedDoctor(null);
       setDoctorIdInput('');
       await loadAuthorizedDoctors();
     } catch (err) {
-      setStatusType('error');
-      setStatusMessage(`Failed to grant access: ${err.message}`);
+      setStatusType(err.pending ? 'info' : 'error');
+      setStatusMessage(err.message);
     } finally {
       setActionBusy(false);
+      onActivity();
     }
   }
 
@@ -96,26 +91,21 @@ function DoctorAccessManagement({ connectedWallet }) {
     setStatusMessage(null);
 
     try {
-      // 1. Backend SQLite Revocation
-      await revokeAccessByDoctorId({ doctorId: doc.doctorId });
-
-      // 2. On-chain sync if MetaMask is connected
-      if (connectedWallet && doc.doctorAddress) {
-        try {
-          await revokeAccessOnChain(doc.doctorAddress, connectedWallet);
-        } catch (chainErr) {
-          console.warn('Blockchain on-chain sync note:', chainErr.message);
-        }
-      }
-
+      setStatusType('info');
+      setStatusMessage('Waiting for authorization and confirmation…');
+      const result = await revokeAccessByDoctorId({
+        doctorId: doc.doctorId, walletAddress: doc.doctorAddress,
+      });
+      const label = result.mode === 'mock' ? 'Mock demo · ' : '';
       setStatusType('success');
-      setStatusMessage(`Access revoked for ${doc.doctorName} (${doc.doctorId}).`);
+      setStatusMessage(`${label}Access revoked for ${doc.doctorName} (${doc.doctorId}).`);
       await loadAuthorizedDoctors();
     } catch (err) {
-      setStatusType('error');
-      setStatusMessage(`Failed to revoke access: ${err.message}`);
+      setStatusType(err.pending ? 'info' : 'error');
+      setStatusMessage(err.message);
     } finally {
       setActionBusy(false);
+      onActivity();
     }
   }
 
@@ -275,7 +265,7 @@ function DoctorAccessManagement({ connectedWallet }) {
                         type="button"
                         className="btn btn-primary btn-sm full-width-btn"
                         onClick={() => handleGrantAccess({ doctorId: doc.doctorId, name: doc.doctorName, walletAddress: doc.doctorAddress })}
-                        disabled={actionBusy}
+                        disabled={actionBusy || doc.status === 'UNVERIFIED'}
                       >
                         ✓ Grant Access Again
                       </button>

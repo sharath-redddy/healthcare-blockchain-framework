@@ -149,6 +149,14 @@ function updateWalletAddress(userId, walletAddress) {
     }
   }
 
+  if (user.walletAddress && user.walletAddress.toLowerCase() !== walletAddress?.toLowerCase() &&
+      db.prepare(`SELECT 1 FROM chain_operations o WHERE (patient_id=? OR provider_id=?) AND
+        (status IN ('prepared','pending') OR (status='confirmed' AND (method='addRecord' OR
+          EXISTS (SELECT 1 FROM access_permissions a WHERE a.tx_hash=o.tx_hash AND a.is_granted=1))))`)
+        .get(userId, userId)) {
+    throw new Error('This wallet has registered records, active permissions or pending operations.');
+  }
+
   const stmt = db.prepare('UPDATE users SET wallet_address = ? WHERE id = ?');
   stmt.run(walletAddress, userId);
   user.walletAddress = walletAddress;

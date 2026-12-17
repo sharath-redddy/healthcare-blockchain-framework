@@ -6,6 +6,8 @@ import RoleAuthView from './components/RoleAuthView';
 import PatientDashboard from './components/PatientDashboard';
 import DoctorDashboard from './components/DoctorDashboard';
 import AdminDashboard from './components/AdminDashboard';
+import { networkInfo } from './api/transactions';
+import { ensureWalletRole } from './services/web3Service';
 import { authMe, authLogout } from './api/backend';
 
 function App() {
@@ -14,6 +16,22 @@ function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [connectedWallet, setConnectedWallet] = useState(null);
   const [activeSubTab, setActiveSubTab] = useState(null); // Managed sub-tab for dashboard navigation
+
+  const [chainMode, setChainMode] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (currentUser) networkInfo().then(({ mode }) => {
+      if (active) setChainMode(mode);
+    }).catch(() => { if (active) setChainMode('unavailable'); });
+    return () => { active = false; };
+  }, [currentUser]);
+
+  async function registerWallet() {
+    try {
+      await ensureWalletRole(await networkInfo(), currentUser.walletAddress);
+      window.alert('Wallet role verified on Hardhat.');
+    } catch (err) { window.alert('Registration not confirmed. ' + err.message); }
+  }
 
   // HTML5 History navigation helper
   const navigate = useCallback((path) => {
@@ -212,6 +230,7 @@ function App() {
     if (currentPath.startsWith('/patient/') && currentUser?.role === 'PATIENT') {
       return (
         <PatientDashboard
+          chainMode={chainMode}
           connectedWallet={connectedWallet}
           currentUser={currentUser}
           activeSubTab={activeSubTab || 'records'}
@@ -278,7 +297,11 @@ function App() {
               🟢 Authenticated as <strong>{currentUser.name}</strong> ({currentUser.email || currentUser.role})
             </span>
             <span className="auth-banner-session">
-              🔒 Argon2id + SQLite Session Active (HttpOnly Cookie Protected)
+              {{ mock: 'Mock blockchain demo', offline: 'Blockchain offline', hardhat: 'Local Hardhat', unavailable: 'Blockchain unavailable' }[chainMode]}
+              {chainMode === 'hardhat' && currentUser.walletAddress && (
+                <button className="btn btn-secondary btn-sm" onClick={registerWallet}>Verify wallet role</button>
+              )}
+              {' · '}🔒 Argon2id + SQLite Session Active (HttpOnly Cookie Protected)
             </span>
           </div>
         )}

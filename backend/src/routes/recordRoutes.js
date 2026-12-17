@@ -10,6 +10,7 @@ const userService = require('../services/userService');
 const recordService = require('../services/recordService');
 const aesService = require('../services/crypto/aesService');
 const ipfsService = require('../services/ipfs/ipfsService');
+const operations = require('../services/blockchain/operations');
 const blockchainService = require('../services/blockchain/blockchainService');
 const keyExchangeService = require('../services/crypto/keyExchangeService');
 const publicKeyRegistry = require('../services/crypto/publicKeyRegistry');
@@ -48,39 +49,28 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
 
   const patient = userService.getUserById(patientId);
 
+  if (operations.mode() === 'unavailable') return { statusCode: 503, body: { error: 'Invalid chain configuration.' } };
+  if (operations.mode() === 'hardhat' && !patient.walletAddress) {
+    return { statusCode: 409, body: { error: 'Link a registered patient wallet before uploading.' } };
+  }
+
   // ---- Module 5: AES-256 encryption happens here ----
   const { encryptedPayload, wrappedFileKey } = aesService.encryptMedicalFile(fileBuffer);
 
   // ---- Module 6: only encrypted payload sent to IPFS ----
   const { cid, mode } = await ipfsService.uploadEncryptedFile(encryptedPayload, filename);
 
-  // Optional on-chain record registration
-  let txHash = null;
-  let onChainRecordId = null;
-  if (patient.walletAddress) {
-    try {
-      const reg = await blockchainService.addRecordOnChain(cid, patient.walletAddress);
-      if (reg && reg.txHash) {
-        txHash = reg.txHash;
-        onChainRecordId = reg.recordId || null;
-      }
-    } catch {
-      // Graceful fallback if blockchain is unconfigured
-    }
+  const metadata = {
+    patientId, patientAddress: patient.walletAddress || null, originalFilename: filename,
+    mimeType, sizeBytes: fileBuffer.length, cid, ipfsMode: mode, wrappedFileKey,
+  };
+  if (operations.mode() === 'hardhat') {
+    return operations.prepare('addRecord', patient, null, metadata);
   }
-
-  const record = recordService.createRecord({
-    patientId,
-    patientAddress: patient.walletAddress || null,
-    originalFilename: filename,
-    mimeType,
-    sizeBytes: fileBuffer.length,
-    cid,
-    ipfsMode: mode,
-    wrappedFileKey,
-    txHash,
-    onChainRecordId,
-  });
+  const mock = blockchainService.isMockMode() && patient.walletAddress
+    ? await blockchainService.addRecordOnChain(cid, patient.walletAddress) : null;
+  const txHash = mock?.txHash || null;
+  const record = recordService.createRecord({ ...metadata, txHash, onChainRecordId: mock?.recordId });
 
   auditService.logEvent({
     action: AUDIT_ACTIONS.RECORD_CREATED,
@@ -115,11 +105,11 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
       recordId: record.id,
       result: AUDIT_RESULTS.SUCCESS,
       txHash,
-      details: `Record registered on Layer-2 blockchain (tx: ${txHash})`,
+      details: `Mock record registration (tx: ${txHash})`,
     });
   }
 
-  return { statusCode: 201, body: { record: record.toPublicMetadata() } };
+  return { statusCode: 201, body: { mode: operations.mode(), record: record.toPublicMetadata() } };
 }
 
 function listRecordsByPatient(patientId) {
@@ -257,7 +247,7 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
     // 2. Smart contract hasAccess verification using record-owned patient address
     try {
       const hasAccess = await blockchainService.hasAccessOnChain(recordPatientAddress, requester.walletAddress);
-      if (!hasAccess) {
+      if (!hasAccess || !await operations.verifiedRecord(record.id, recordPatientAddress, record.cid)) {
         auditService.logEvent({
           action: AUDIT_ACTIONS.ACCESS_DENIED,
           actorId: requester.id,

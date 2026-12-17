@@ -31,7 +31,7 @@ function getMasterKey() {
     const file = path.join(root, '.local-master.key');
     if (!fs.existsSync(file)) {
       const db = require('../../database/db').getDb();
-      if (db.prepare('SELECT 1 FROM records UNION ALL SELECT 1 FROM dev_private_keys LIMIT 1').get()) {
+      if (db.prepare('SELECT 1 FROM records UNION ALL SELECT 1 FROM dev_private_keys UNION ALL SELECT 1 FROM chain_operations WHERE payload IS NOT NULL LIMIT 1').get()) {
         throw new Error('Encrypted data exists. Restore the original master key before startup.');
       }
       fs.writeFileSync(file, crypto.randomBytes(KEY_LENGTH_BYTES).toString('hex'), { flag: 'wx', mode: 0o600 });
@@ -66,6 +66,9 @@ function verifyStoredKeys() {
   if (process.env.LEGACY_MASTER_ENCRYPTION_KEY) parseKey(process.env.LEGACY_MASTER_ENCRYPTION_KEY);
   const db = require('../../database/db').getDb();
   const rows = db.prepare('SELECT wrapped_file_key AS data FROM records UNION ALL SELECT encrypted_private_key FROM dev_private_keys');
+  for (const { payload } of db.prepare('SELECT payload FROM chain_operations WHERE payload IS NOT NULL').iterate()) {
+    decryptEnvelope(Buffer.from(JSON.parse(payload).wrappedFileKey, 'base64')).fill(0);
+  }
   for (const row of rows.iterate()) decryptEnvelope(Buffer.from(row.data, 'base64')).fill(0);
 }
 

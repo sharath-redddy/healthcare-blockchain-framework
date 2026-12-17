@@ -102,7 +102,7 @@ async function getAccessibleRecords({ providerId }) {
         });
       }
 
-      if (hasAccess) {
+      if (hasAccess && await require('../services/blockchain/operations').verifiedRecord(row.id, patientWallet, row.cid)) {
         accessibleRecords.push({
           id: row.id,
           patientId: row.patient_id,

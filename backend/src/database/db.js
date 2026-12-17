@@ -290,6 +290,23 @@ function getDb() {
     `);
   } catch {}
 
+  // A durable intent is separate from published records and permissions.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chain_operations (
+      id TEXT PRIMARY KEY,
+      patient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      patient TEXT NOT NULL, target TEXT NOT NULL,
+      method TEXT NOT NULL, chain_id INTEGER NOT NULL, contract TEXT NOT NULL,
+      start_block INTEGER NOT NULL, anchor TEXT NOT NULL, nonce INTEGER,
+      status TEXT NOT NULL DEFAULT 'prepared', tx_hash TEXT UNIQUE,
+      block_number INTEGER, block_hash TEXT, record_id TEXT,
+      payload TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_open_consent ON chain_operations(patient_id, provider_id)
+      WHERE status IN ('prepared','pending');
+    CREATE INDEX IF NOT EXISTS chain_by_patient ON chain_operations(patient_id, status);
+  `);
   dbInstance = db;
   return dbInstance;
 }

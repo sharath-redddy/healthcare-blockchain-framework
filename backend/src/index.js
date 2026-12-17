@@ -25,6 +25,9 @@ const PORT = process.env.PORT || 4000;
 
 require('./services/crypto/keyManager').verifyStoredKeys();
 const server = createServer();
+require('./services/blockchain/operations').recover().catch(() => {
+  console.warn('Chain recovery deferred. Recheck pending operations in the patient portal.');
+});
 const host = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
 server.listen(PORT, host, () => {
   console.log(`Healthcare backend listening on http://localhost:${PORT}`);

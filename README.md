@@ -24,7 +24,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
                     │             Node.js Backend Layer            │
                     │  • Auth & RBAC      • AES-256-GCM Encryption │
                     │  • Multipart Parser • RSA-OAEP Key Exchange  │
-                    │  • Audit Logging    • Blockchain Relay (Ethers)
+                    │  • Audit Logging    • Receipt Verification (Ethers)
                     └──────────────┬────────────────┬──────────────┘
                                    │                │
             CID & Metadata Only   │                │ Encrypted Ciphertext
@@ -49,9 +49,9 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 | **Module 3** | Patient Dashboard | Document upload portal, record timeline, active credentials | ✅ Verified |
 | **Module 4** | Medical Record Upload | Native zero-dependency streaming binary multipart parser, MIME & size checks | ✅ Verified |
 | **Module 5** | AES-256-GCM Encryption | Authenticated symmetric envelope encryption; random 32-byte key per document | ✅ Verified |
-| **Module 6** | IPFS Integration | Pinata API integration with automated local mock storage fallback | ✅ Verified |
+| **Module 6** | IPFS Integration | Local Kubo and mock storage for encrypted files | ✅ Verified |
 | **Module 7** | Smart Contracts | `HealthcareRecords.sol` managing role registry, CID indexing, and access events | ✅ Verified |
-| **Module 8** | Layer-2 Integration | Polygon Amoy & local Hardhat network deployment pipelines via Ethers.js v6 | ✅ Verified |
+| **Module 8** | Layer-2 Integration | Patient-signed transactions and receipt checks on local Hardhat | ✅ Verified |
 | **Module 9** | Access Control Engine | Patient-controlled grant/revoke workflows with real on-chain enforcement | ✅ Verified |
 | **Module 10** | Asymmetric Key Exchange | RSA-OAEP (2048-bit, SHA-256) per-provider AES key re-encryption | ✅ Verified |
 | **Module 11** | Doctor / Provider Access | Provider portal, authorized patient record queries, permission verification | ✅ Verified |
@@ -71,7 +71,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 | **Frontend** | React 18, Vite 7 | Fast HMR, responsive SPA, custom modern CSS design system |
 | **Backend** | Node.js (Built-in `http`, `crypto`) | Zero runtime dependency overhead for core routing & crypto |
 | **Blockchain** | Solidity 0.8.24, Hardhat, Ethers.js v6 | EVM Layer-2 compatibility (Polygon Amoy / Arbitrum Sepolia) |
-| **Decentralized Storage** | IPFS (Pinata SDK / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
+| **Decentralized Storage** | IPFS (Kubo / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
 | **Symmetric Encryption**| AES-256-GCM | Authenticated encryption preventing ciphertext tampering |
 | **Asymmetric Key Wrap** | RSA-OAEP (SHA-256, 2048-bit) | Secure delivery of document AES keys to authorized providers |
 | **Audit Layer** | Smart Contract Events + Backend Audit Service | Dual-layer auditing (on-chain immutable logs + queryable events) |
@@ -118,20 +118,36 @@ npm run build     # Verifies production asset bundling
 npm run dev       # Starts Vite development server at http://localhost:5173
 ```
 
-### 5. Blockchain Layer (Optional for Live L2 Testing)
-The framework includes automatic mock fallbacks (`ENABLE_MOCK_BLOCKCHAIN=true`), so live nodes are not required for development or demonstration. To connect a live local Ethereum/L2 node:
-```powershell
+### 5. Patient-signed transactions on local Hardhat
+
+Use Node 24 and install the backend dependencies first. Run the following in a clean checkout with no personal wallet configuration.
+
+```sh
 cd blockchain
 npm ci
 npm test
-npx hardhat node                                              # Terminal 1
-npx hardhat run scripts/deploy.js --network localhost         # Terminal 2
+npm run test:integration
 ```
-Update `backend/.env` with the deployed contract address:
+
+The integration test compiles Solidity, compares both application ABIs and the deployed bytecode hash, then starts a loopback node and API with a temporary SQLite database, synthetic files and disposable wallets. The default uses local mock storage and real Hardhat transactions. To check ciphertext with an offline Kubo daemon on loopback ports 5001 and 8080, set `INTEGRATION_KUBO=true` before running the integration command. If an intentional contract change requires regeneration, compile first and run `node scripts/contractSpec.js --write` from `blockchain/`.
+
+For the browser workflow run `npx hardhat node --hostname 127.0.0.1` and, in another terminal also in `blockchain/`, run `npx hardhat run scripts/deploy.js --network localhost`. Keep this node running. Use its printed deployment address in both applications. Set these values in the ignored `backend/.env` file.
+
 ```ini
-CONTRACT_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
+ENABLE_MOCK_BLOCKCHAIN=false
 RPC_URL=http://127.0.0.1:8545
+CHAIN_ID=31337
+CONTRACT_ADDRESS=<local deployment address>
+DB_PATH=./database/hardhat.sqlite
+IPFS_PROVIDER=mock
 ```
+
+Set `VITE_CHAIN_ID=31337` and `VITE_CONTRACT_ADDRESS=<same local deployment address>` in `frontend/.env`. Restart both services or rebuild Vite. Use a separate development wallet profile with distinct, locally funded test accounts. Never use personal wallets or send funds to Hardhat accounts. Select the matching account for each login, link the wallet and approve role registration if prompted. For a previously linked wallet, use **Verify wallet role**. The patient signs each record registration, grant and revocation. The API needs no signing key.
+
+- A pending request does not publish a record or grant. After an interruption, use **Check transaction**. API restart also checks outstanding requests. Cancel an unsigned request only if it was never sent. A dropped transaction stays pending until mined or replaced using the same nonce.
+- Keep a separate database for each Hardhat chain and for mock demos. Restarting the default Hardhat node erases its history. Preserve the database, storage and original encryption key for owner recovery. Old relay and mock entries cannot establish verified sharing on a new deployment.
+- For offline simulations explicitly set `ENABLE_MOCK_BLOCKCHAIN=true`. With mock disabled and both RPC and contract unset, uploads are off-chain only. A configured connection failure never creates simulated confirmations. Use synthetic files even on localhost. An abandoned upload can leave encrypted bytes in storage.
+- This local workflow trusts the local RPC and one mined block. It does not deploy to public networks or index arbitrary wallet actions. A grant requires the confirmed application entry and current contract authorization.
 
 ---
 
@@ -147,7 +163,7 @@ RPC_URL=http://127.0.0.1:8545
 
 ## 🧪 Test Coverage (21 backend suites plus security regressions)
 
-All 16 test suites run via `node src/tests/runAll.js`:
+Run `npm test` in `backend/` for all 21 suites and the security regressions. Coverage includes
 - `roleService.test.js` — Role definitions and validation.
 - `api.test.js` — HTTP server routes and error handling.
 - `multipart.test.js` — Binary-safe streaming multipart parser.

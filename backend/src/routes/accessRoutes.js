@@ -12,6 +12,7 @@
 const userService = require('../services/userService');
 const { ROLES } = require('../constants/roles');
 const { isPlausibleAddress } = require('../constants/blockchain');
+const operations = require('../services/blockchain/operations');
 const blockchainService = require('../services/blockchain/blockchainService');
 const { auditService, AUDIT_ACTIONS, AUDIT_RESULTS } = require('../services/auditService');
 const { getDb } = require('../database/db');
@@ -64,6 +65,13 @@ async function grantAccess({ patientId, providerId }) {
   const patient = userService.getUserById(patientId);
   const provider = userService.getUserById(providerId);
 
+  if (!blockchainService.isMockMode()) {
+    return operations.prepare('grantAccess', patient, provider);
+  }
+
+  if (getDb().prepare('SELECT 1 FROM chain_operations LIMIT 1').get()) {
+    return { statusCode: 409, body: { error: 'Use a separate demo database for mock permissions.' } };
+  }
   try {
     const { txHash } = await blockchainService.grantAccessOnChain(
       provider.walletAddress,
@@ -98,7 +106,7 @@ async function grantAccess({ patientId, providerId }) {
       txHash,
       details: `Granted access to ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
     });
-    return { statusCode: 200, body: { patientId, providerId, accessGranted: true, txHash } };
+    return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: true, txHash } };
   } catch (err) {
     // Blockchain unavailable/unconfigured — a clear 503, never a fake success.
     auditService.logEvent({
@@ -123,6 +131,13 @@ async function revokeAccess({ patientId, providerId }) {
   const patient = userService.getUserById(patientId);
   const provider = userService.getUserById(providerId);
 
+  if (!blockchainService.isMockMode()) {
+    return operations.prepare('revokeAccess', patient, provider);
+  }
+
+  if (getDb().prepare('SELECT 1 FROM chain_operations LIMIT 1').get()) {
+    return { statusCode: 409, body: { error: 'Use a separate demo database for mock permissions.' } };
+  }
   try {
     const { txHash } = await blockchainService.revokeAccessOnChain(
       provider.walletAddress,
@@ -152,7 +167,7 @@ async function revokeAccess({ patientId, providerId }) {
       txHash,
       details: `Revoked access from ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
     });
-    return { statusCode: 200, body: { patientId, providerId, accessGranted: false, txHash } };
+    return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: false, txHash } };
   } catch (err) {
     auditService.logEvent({
       action: AUDIT_ACTIONS.ACCESS_REVOKED,
@@ -268,18 +283,19 @@ async function getPatientAuthorizedDoctors(patientId) {
 
   const authorizedDoctors = [];
   for (const row of rows) {
-    let onChainGranted = row.status === 'ACTIVE' || row.is_granted === 1;
-    if (blockchainService.isMockMode()) {
+    let status = 'REVOKED';
+    if (row.status === 'ACTIVE' && row.is_granted === 1) {
       try {
-        onChainGranted = await blockchainService.hasAccessOnChain(patient.walletAddress, row.doctor_wallet || row.doctor_address);
-      } catch {}
+        const active = await blockchainService.hasAccessOnChain(patient.walletAddress, row.doctor_wallet || row.doctor_address);
+        status = active ? 'ACTIVE' : 'REVOKED';
+      } catch { status = 'UNVERIFIED'; }
     }
     authorizedDoctors.push({
       doctorId: row.doctor_id || ('DOC-' + (row.doctor_address ? row.doctor_address.slice(2, 8).toUpperCase() : 'UNKNOWN')),
       doctorUserId: row.doctor_user_id,
       doctorName: row.doctor_name || 'Dr. ' + (row.doctor_address ? row.doctor_address.slice(0, 8) + '...' : 'Unknown'),
       doctorAddress: row.doctor_address,
-      status: onChainGranted ? 'ACTIVE' : 'REVOKED',
+      status,
       grantedAt: row.updated_at,
       txHash: row.tx_hash,
     });

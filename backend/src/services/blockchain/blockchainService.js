@@ -1,30 +1,7 @@
-// Module 8: Layer-2 Integration — backend blockchain service
-//
-// Clean abstraction over the HealthcareRecords contract for the rest of
-// the backend (routes never touch ethers directly). `ethers` is
-// required lazily in a try/catch (not at module load) so this file can
-// always be safely imported — even before `npm install` has added
-// ethers, and even when no RPC/contract is configured — without taking
-// down unrelated routes/modules. Every exported function throws a
-// clear, specific error instead of crashing the process when
-// blockchain access isn't currently available; callers (accessRoutes)
-// turn that into a 503, not a server crash.
-//
-// PROTOTYPE NOTE — read before assuming this is production-ready:
-// real user-signed MetaMask transactions are not wired up yet (the
-// Abstract frames that as "eventually", and it's out of scope for
-// Modules 7-10). For now this service signs transactions with a single
-// server-side relay wallet (PRIVATE_KEY env var) on behalf of API
-// calls, AFTER the API layer (accessRoutes.js) has already verified the
-// caller-identified patient/provider against our own user records. This
-// means on-chain msg.sender for grant/revoke calls is currently the
-// relay wallet, not the patient's own wallet. This is a deliberate,
-// documented simplification for this prototype phase — not real
-// per-user key custody. See docs/architecture.md.
-
+// Read-only RPC connection. The in-memory simulator is an explicit opt-in.
 const {
   RPC_URL,
-  PRIVATE_KEY,
+  CHAIN_ID, runtimeHash,
   CONTRACT_ADDRESS,
   HEALTHCARE_RECORDS_ABI,
   isBlockchainConfigured,
@@ -42,7 +19,7 @@ const { randomUUID } = require('crypto');
 const { getDb } = require('../../database/db');
 
 let cachedProvider = null;
-let cachedWallet = null;
+
 let cachedContract = null;
 
 let mockModeEnabled = process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
@@ -61,7 +38,7 @@ function disableMockMode() {
   mockRecordCounter = 0;
   try {
     const db = getDb();
-    db.prepare('DELETE FROM access_permissions').run();
+    db.prepare("DELETE FROM access_permissions WHERE tx_hash IS NULL OR tx_hash LIKE '0xmock-%'").run();
   } catch {}
 }
 
@@ -98,9 +75,8 @@ function assertReady() {
   }
   if (!isBlockchainConfigured()) {
     throw new Error(
-      'Blockchain is not configured. Set RPC_URL, PRIVATE_KEY, and CONTRACT_ADDRESS in ' +
-        'backend/.env (run `npx hardhat node` locally and deploy the contract, or point at an ' +
-        'L2 testnet). See .env.example and docs/architecture.md.'
+      'Blockchain is not configured. Set RPC_URL, CHAIN_ID and CONTRACT_ADDRESS in ' +
+        'backend/.env for local Hardhat. See README.md.'
     );
   }
 }
@@ -108,23 +84,26 @@ function assertReady() {
 function getProvider() {
   assertReady();
   if (!cachedProvider) {
-    cachedProvider = new ethers.JsonRpcProvider(RPC_URL);
+    cachedProvider = new ethers.JsonRpcProvider(RPC_URL, CHAIN_ID, { cacheTimeout: -1 });
   }
   return cachedProvider;
 }
 
-function getRelayWallet() {
-  assertReady();
-  if (!cachedWallet) {
-    cachedWallet = new ethers.Wallet(PRIVATE_KEY, getProvider());
+async function checkNetwork() {
+  const rpc = getProvider();
+  const [id, code] = await Promise.all([
+    rpc.send('eth_chainId', []), rpc.getCode(CONTRACT_ADDRESS),
+  ]);
+  if (Number(id) !== CHAIN_ID || ethers.keccak256(code) !== runtimeHash) {
+    throw new Error('Unexpected chain or contract code.');
   }
-  return cachedWallet;
+  return rpc;
 }
 
 function getContract() {
   assertReady();
   if (!cachedContract) {
-    cachedContract = new ethers.Contract(CONTRACT_ADDRESS, HEALTHCARE_RECORDS_ABI, getRelayWallet());
+    cachedContract = new ethers.Contract(CONTRACT_ADDRESS, HEALTHCARE_RECORDS_ABI, getProvider());
   }
   return cachedContract;
 }
@@ -141,10 +120,8 @@ async function addRecordOnChain(cid, patientAddress = '0x00000000000000000000000
     });
     return { txHash: `0xmock-tx-record-${recordId}-${Date.now().toString(16)}`, recordId };
   }
-  const contract = getContract();
-  const tx = await contract.addRecord(cid);
-  const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  assertReady();
+  throw new Error('A patient-signed transaction is required.');
 }
 
 async function grantAccessOnChain(providerAddress, patientAddress = null) {
@@ -154,10 +131,8 @@ async function grantAccessOnChain(providerAddress, patientAddress = null) {
     }
     return { txHash: `0xmock-tx-grant-${Date.now().toString(16)}` };
   }
-  const contract = getContract();
-  const tx = await contract.grantAccess(providerAddress);
-  const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  assertReady();
+  throw new Error('A patient-signed transaction is required.');
 }
 
 async function revokeAccessOnChain(providerAddress, patientAddress = null) {
@@ -167,10 +142,8 @@ async function revokeAccessOnChain(providerAddress, patientAddress = null) {
     }
     return { txHash: `0xmock-tx-revoke-${Date.now().toString(16)}` };
   }
-  const contract = getContract();
-  const tx = await contract.revokeAccess(providerAddress);
-  const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  assertReady();
+  throw new Error('A patient-signed transaction is required.');
 }
 
 async function hasAccessOnChain(patientAddress, providerAddress) {
@@ -184,22 +157,32 @@ async function hasAccessOnChain(patientAddress, providerAddress) {
     try {
       const db = getDb();
       const row = db.prepare(
-        "SELECT is_granted, status FROM access_permissions WHERE patient_address = ? AND (provider_address = ? OR doctor_address = ?) AND (status = 'ACTIVE' OR is_granted = 1)"
+        "SELECT is_granted, status FROM access_permissions WHERE patient_address = ? AND (provider_address = ? OR doctor_address = ?) AND status = 'ACTIVE' AND is_granted = 1 AND (tx_hash IS NULL OR tx_hash LIKE '0xmock-%')"
       ).get(p, d, d);
       if (row) {
-        const granted = row.status === 'ACTIVE' || row.is_granted === 1;
+        const granted = row.status === 'ACTIVE' && row.is_granted === 1;
         mockAccess.set(key, granted);
         return granted;
       }
     } catch {}
     return false;
   }
+  await checkNetwork();
   const contract = getContract();
+  const op = getDb().prepare(`SELECT o.block_number, o.block_hash FROM chain_operations o
+    JOIN access_permissions a ON a.tx_hash=o.tx_hash
+    JOIN users p ON p.id=o.patient_id AND lower(p.wallet_address)=o.patient
+    JOIN users d ON d.id=o.provider_id AND lower(d.wallet_address)=o.target
+    WHERE o.method='grantAccess' AND o.status='confirmed' AND o.patient=? AND o.target=?
+      AND o.contract=? AND o.chain_id=? AND a.status='ACTIVE' AND a.is_granted=1`)
+    .get(patientAddress.toLowerCase(), providerAddress.toLowerCase(), CONTRACT_ADDRESS, CHAIN_ID);
+  if (!op || (await getProvider().getBlock(op.block_number))?.hash !== op.block_hash) return false;
   return contract.hasAccess(patientAddress, providerAddress);
 }
 
 async function getRoleOnChain(address) {
   if (isMockMode()) return 1;
+  await checkNetwork();
   const contract = getContract();
   const role = await contract.getRole(address);
   return Number(role); // 0 None, 1 Patient, 2 Doctor, 3 Hospital
@@ -211,6 +194,7 @@ async function getRecordOnChain(recordId) {
     if (!r) throw new Error('Record does not exist');
     return r;
   }
+  await checkNetwork();
   const contract = getContract();
   const [id, patient, cid, timestamp] = await contract.getRecord(recordId);
   return { id: Number(id), patient, cid, timestamp: Number(timestamp) };
@@ -226,6 +210,7 @@ async function getPatientRecordIdsOnChain(patientAddress) {
     });
     return ids;
   }
+  await checkNetwork();
   const contract = getContract();
   const ids = await contract.getPatientRecordIds(patientAddress);
   return ids.map((n) => Number(n));
@@ -234,13 +219,14 @@ async function getPatientRecordIdsOnChain(patientAddress) {
 // Test-only: lets isolated test scenarios force fresh provider/wallet/contract instances.
 function _resetForTests() {
   cachedProvider = null;
-  cachedWallet = null;
+
   cachedContract = null;
   disableMockMode();
 }
 
 module.exports = {
   isBlockchainConfigured,
+  checkNetwork,
   getProvider,
   getContract,
   addRecordOnChain,

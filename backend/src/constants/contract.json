@@ -1,0 +1,26 @@
+{
+  "abi": [
+    "event AccessGranted(address indexed patient, address indexed provider)",
+    "event AccessRevoked(address indexed patient, address indexed provider)",
+    "event DoctorRegistered(address indexed doctor)",
+    "event HospitalRegistered(address indexed hospital)",
+    "event PatientRegistered(address indexed patient)",
+    "event RecordAdded(uint256 indexed recordId, address indexed patient, string cid, uint256 timestamp)",
+    "function access(address, address) view returns (bool)",
+    "function addRecord(string cid) returns (uint256 recordId)",
+    "function getPatientRecordIds(address patient) view returns (uint256[])",
+    "function getRecord(uint256 recordId) view returns (uint256 id, address patient, string cid, uint256 timestamp)",
+    "function getRole(address account) view returns (uint8)",
+    "function grantAccess(address provider)",
+    "function hasAccess(address patient, address provider) view returns (bool)",
+    "function isRegistered(address account) view returns (bool)",
+    "function recordCount() view returns (uint256)",
+    "function records(uint256) view returns (uint256 id, address patient, string cid, uint256 timestamp, bool exists)",
+    "function registerDoctor()",
+    "function registerHospital()",
+    "function registerPatient()",
+    "function revokeAccess(address provider)",
+    "function roles(address) view returns (uint8)"
+  ],
+  "runtimeHash": "0x79579c74c7f7caf4680d7819f77f534e18075456efd20f9f815e2df6c8b749d9"
+}

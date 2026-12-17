@@ -10,7 +10,7 @@ React.js (Vite) + MetaMask. User interface for Patients, Doctors, and Hospital/A
 
 ### 2. Application / Backend Layer — `backend/`
 Node.js. Mediates between frontend and blockchain/IPFS; hosts encryption logic and API endpoints.
-**Status:** Zero-dependency core routing via Node.js built-in `http` module. Complete REST API for roles, users, wallet linking, medical record upload, AES-256 envelope encryption, IPFS storage (with Pinata + local mock fallback), blockchain access control relay, RSA-OAEP asymmetric key exchange, authorized provider retrieval & decryption, audit trail logging, and production HTTP security headers.
+**Status:** Zero-dependency core routing via Node.js built-in `http` module. Complete REST API for roles, users, wallet linking, medical record upload, AES-256 envelope encryption, IPFS storage (Kubo or mock), patient-signed blockchain access control, RSA-OAEP asymmetric key exchange, authorized provider retrieval & decryption, audit trail logging, and production HTTP security headers.
 
 ### 3. Blockchain Layer — `blockchain/`
 Solidity smart contracts deployed to an Ethereum Layer-2 network (Polygon or Arbitrum). Handles:
@@ -43,7 +43,7 @@ Defined once in `backend/src/constants/roles.js` (and mirrored in `frontend/src/
 | `DOCTOR` | Requests access | Register with this role | Cannot self-grant access to any record |
 | `HOSPITAL_ADMIN` | Administrative role | Register with this role | Cannot override patient-controlled permissions |
 
-The `User` model (`backend/src/models/User.js`) validates `role` against this list at construction time and rejects anything else. `walletAddress` exists on the model now but stays `null` until wallet linking is implemented — this is intentional so later modules can attach a wallet to an existing user record without changing the shape of `User`.
+The `User` model (`backend/src/models/User.js`) validates `role` against this list at construction time and rejects anything else. A wallet link requires a session-bound signature. Hardhat mode additionally checks the registered role, transaction and event against the configured deployment.
 
 ## Key Management (Module 5 master-key envelope; Module 10 adds RSA-OAEP)
 
@@ -74,13 +74,16 @@ Patient (via Patient Interface)
 Patient
   → Access Management UI (link wallet, select doctor/hospital)
   → POST /api/access/grant or /revoke (backend validates patient/provider/role/wallet first)
-  → blockchainService relays the transaction (server-side relay wallet — see Module 8 note)
+  → API journals the intended action and returns HTTP 202
+  → Patient signs with the linked wallet on Hardhat chain 31337
   → HealthcareRecords.sol grantAccess()/revokeAccess()
   → AccessGranted / AccessRevoked event
-  → GET /api/access/:patient/:provider reads hasAccess() directly from the chain
+  → POST /api/chain/operations/:id with the transaction hash
+  → API verifies sender, call, receipt, canonical block, event and contract state
+  → SQLite commits the permission and confirmation together
 ```
 
-**Implemented across all layers (Modules 9, 11, 12, 13, 14, 15):** Record CIDs are referenced on-chain, permissions are checked prior to retrieval, and all operations generate immutable audit records.
+**Implemented across all layers (Modules 9, 11, 12, 13, 14, 15):** Record CIDs are referenced on-chain, permissions are checked prior to retrieval, and confirmed transactions are logged in SQLite. Record registration uses the same journal with the encrypted file CID and a wrapped file key. Startup recovery searches events after the saved starting block when a browser did not supply the hash.
 
 ## Access Flow (Doctor / Hospital Retrieval & Decryption — Fully Implemented)
 

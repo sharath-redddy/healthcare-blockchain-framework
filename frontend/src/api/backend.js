@@ -1,5 +1,6 @@
 import { API_BASE_URL } from './origin';
-import { clearPendingLink, proveWallet } from '../services/web3Service';
+import { finishOperation, networkInfo } from './transactions';
+import { clearPendingLink, proveWallet, ensureWalletRole } from '../services/web3Service';
 
 function apiFetch(url, options) {
   return fetch(url, { ...options, credentials: 'include' });
@@ -62,7 +63,8 @@ export async function uploadRecord({ patientId, file }) {
   if (!res.ok) {
     throw new Error(body.error || 'Failed to upload record.');
   }
-  return body.record;
+  const result = await finishOperation(body, 'addRecord');
+  return { ...result.record, mode: result.mode || 'hardhat' };
 }
 
 export async function fetchRecordsForPatient(patientId) {
@@ -84,6 +86,7 @@ export function encryptedFileDownloadUrl(recordId) {
 
 export async function linkWallet({ userId, walletAddress }) {
   await proveWallet(walletAddress);
+  await ensureWalletRole(await networkInfo(), walletAddress);
   const res = await apiFetch(`${API_BASE_URL}/api/users/${userId}/wallet`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -106,7 +109,7 @@ export async function grantAccess({ patientId, providerId }) {
   if (!res.ok) {
     throw new Error(body.error || 'Failed to grant access.');
   }
-  return body;
+  return finishOperation(body, 'grantAccess');
 }
 
 export async function revokeAccess({ patientId, providerId }) {
@@ -119,7 +122,7 @@ export async function revokeAccess({ patientId, providerId }) {
   if (!res.ok) {
     throw new Error(body.error || 'Failed to revoke access.');
   }
-  return body;
+  return finishOperation(body, 'revokeAccess');
 }
 
 export async function fetchAccessStatus({ patientId, providerId }) {
@@ -235,7 +238,10 @@ export async function adminListUsers() {
 }
 
 export async function adminRegisterUser({ name, role, walletAddress }) {
-  if (walletAddress?.trim()) await proveWallet(walletAddress.trim(), 'provision');
+  if (walletAddress?.trim()) {
+    await proveWallet(walletAddress.trim(), 'provision');
+    await ensureWalletRole(await networkInfo(), walletAddress.trim(), role);
+  }
   const res = await apiFetch(`${API_BASE_URL}/api/admin/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -278,6 +284,7 @@ export async function adminFetchAccessGrants() {
 
 export async function adminLinkWallet({ adminId, walletAddress }) {
   await proveWallet(walletAddress);
+  await ensureWalletRole(await networkInfo(), walletAddress);
   const res = await apiFetch(`${API_BASE_URL}/api/admin/link-wallet`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -403,7 +410,7 @@ export async function verifyDoctorById(doctorId) {
   return body.doctor;
 }
 
-export async function grantAccessByDoctorId({ doctorId }) {
+export async function grantAccessByDoctorId({ doctorId, walletAddress }) {
   const res = await apiFetch(`${API_BASE_URL}/api/access/grant-by-doctor-id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -414,10 +421,10 @@ export async function grantAccessByDoctorId({ doctorId }) {
   if (!res.ok) {
     throw new Error(body.error || 'Failed to grant access to doctor.');
   }
-  return body;
+  return finishOperation(body, 'grantAccess', walletAddress);
 }
 
-export async function revokeAccessByDoctorId({ doctorId }) {
+export async function revokeAccessByDoctorId({ doctorId, walletAddress }) {
   const res = await apiFetch(`${API_BASE_URL}/api/access/revoke-by-doctor-id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -428,7 +435,7 @@ export async function revokeAccessByDoctorId({ doctorId }) {
   if (!res.ok) {
     throw new Error(body.error || 'Failed to revoke doctor access.');
   }
-  return body;
+  return finishOperation(body, 'revokeAccess', walletAddress);
 }
 
 export async function fetchPatientAuthorizedDoctors() {
