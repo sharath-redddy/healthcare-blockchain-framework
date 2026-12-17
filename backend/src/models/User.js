@@ -52,6 +52,8 @@ class User {
   }
 
   // Sanitized view for client responses — NEVER returns passwordHash or security internals
+  toJSON() { return this.toSafeProfile(); }
+
   toSafeProfile() {
     return {
       id: this.id,

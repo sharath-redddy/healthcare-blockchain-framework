@@ -309,18 +309,18 @@ async function getAuthorizedPatientsForDoctor(providerId) {
     FROM access_permissions ap
     JOIN users u ON lower(u.wallet_address) = lower(ap.patient_address) AND u.role = 'PATIENT'
     WHERE (lower(ap.doctor_address) = ? OR lower(ap.provider_address) = ?)
-      AND (ap.status = 'ACTIVE' OR ap.is_granted = 1)
+      AND (ap.status = 'ACTIVE' AND ap.is_granted = 1)
     ORDER BY ap.updated_at DESC
   `).all(doctorWallet, doctorWallet);
 
   const authorizedPatients = [];
   for (const row of rows) {
-    let hasAccess = true;
+    let hasAccess = false;
     if (blockchainService.isMockMode() || blockchainService.isBlockchainConfigured()) {
       try {
         hasAccess = await blockchainService.hasAccessOnChain(row.patient_address, doctor.walletAddress);
       } catch {
-        hasAccess = row.status === 'ACTIVE';
+        hasAccess = false;
       }
     }
     if (hasAccess) {

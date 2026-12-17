@@ -26,17 +26,37 @@ const userService = require('../services/userService');
 const crypto = require('crypto');
 
 // --------------------------------------------------------------------
-// In-memory nonce store  (walletAddress.toLowerCase() → { nonce, expiresAt })
-// TTL = 5 minutes. Only ONE active challenge per wallet at a time.
-// --------------------------------------------------------------------
+// A proof belongs to one session, origin, chain and action. No raw session
+// identifier is included in the message signed by the wallet.
 const challengeStore = new Map();
-const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+function context(req, purpose) {
+  if (!req) return { scope: 'standalone', description: '' };
+  const description = [
+    'Account: ' + req.user.id, 'Origin: ' + (req.headers.origin || 'API client'),
+    'Chain: ' + (process.env.CHAIN_ID || '31337'), 'Action: ' + purpose,
+  ].join('\n');
+  const scope = crypto.createHash('sha256').update(req.sessionToken).update(description).digest('hex');
+  return { scope, description };
+}
 
 function pruneExpiredChallenges() {
-  const now = Date.now();
-  for (const [key, value] of challengeStore.entries()) {
-    if (now > value.expiresAt) challengeStore.delete(key);
+  for (const [key, value] of challengeStore) {
+    if (Date.now() >= value.expiresAt) challengeStore.delete(key);
   }
+}
+
+function consumeProof(req, walletAddress, purpose = 'link') {
+  if (typeof walletAddress !== 'string' || !isPlausibleAddress(walletAddress)) {
+    return { statusCode: 400, body: { error: 'Invalid wallet address.' } };
+  }
+  const key = context(req, purpose).scope + walletAddress.toLowerCase();
+  const proof = challengeStore.get(key);
+  if (!proof?.verified || Date.now() >= proof.expiresAt) {
+    return { statusCode: 403, body: { error: 'A fresh signature from this wallet is required.' } };
+  }
+  challengeStore.delete(key);
 }
 
 /**
@@ -48,7 +68,7 @@ function pruneExpiredChallenges() {
  * user for signing. It embeds the nonce and a human-readable prefix so
  * users can read what they are signing.
  */
-function generateChallenge({ walletAddress } = {}) {
+function generateChallenge({ walletAddress, purpose = 'link' } = {}, req) {
   if (!walletAddress || !isPlausibleAddress(walletAddress)) {
     return {
       statusCode: 400,
@@ -59,19 +79,23 @@ function generateChallenge({ walletAddress } = {}) {
   pruneExpiredChallenges();
 
   const nonce = crypto.randomBytes(16).toString('hex'); // 32-char hex nonce
-  const key = walletAddress.toLowerCase();
+  if (!['link', 'provision'].includes(purpose)) return { statusCode: 400, body: { error: 'Invalid purpose.' } };
+  const { scope, description } = context(req, purpose);
+  const key = scope + walletAddress.toLowerCase();
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
 
-  challengeStore.set(key, { nonce, expiresAt });
+  if (challengeStore.size >= 2048) return { statusCode: 429, body: { error: 'Too many challenges.' } };
 
   // Human-readable message — MetaMask displays this verbatim to the user
   const message =
     `Sign this message to authenticate with MedChain L2.\n\n` +
+    description + '\n' +
     `Wallet: ${walletAddress}\n` +
     `Nonce: ${nonce}\n` +
     `Expires: ${new Date(expiresAt).toISOString()}\n\n` +
     `This request will NOT trigger any blockchain transaction or gas fee.`;
 
+  challengeStore.set(key, { message, expiresAt });
   return { statusCode: 200, body: { message, nonce, expiresAt } };
 }
 
@@ -84,7 +108,7 @@ function generateChallenge({ walletAddress } = {}) {
  * The challenge nonce is consumed (deleted) after a single use to
  * prevent replay attacks.
  */
-async function verifySignature({ walletAddress, signature } = {}) {
+async function verifySignature({ walletAddress, signature, purpose = 'link' } = {}, req) {
   if (!walletAddress || !isPlausibleAddress(walletAddress)) {
     return {
       statusCode: 400,
@@ -97,10 +121,12 @@ async function verifySignature({ walletAddress, signature } = {}) {
 
   pruneExpiredChallenges();
 
-  const key = walletAddress.toLowerCase();
+  if (!['link', 'provision'].includes(purpose)) return { statusCode: 400, body: { error: 'Invalid purpose.' } };
+  const { scope, description } = context(req, purpose);
+  const key = scope + walletAddress.toLowerCase();
   const stored = challengeStore.get(key);
 
-  if (!stored) {
+  if (!stored || stored.verified) {
     return {
       statusCode: 401,
       body: {
@@ -119,13 +145,8 @@ async function verifySignature({ walletAddress, signature } = {}) {
     };
   }
 
-  // Re-construct the exact message the frontend should have signed
-  const message =
-    `Sign this message to authenticate with MedChain L2.\n\n` +
-    `Wallet: ${walletAddress}\n` +
-    `Nonce: ${stored.nonce}\n` +
-    `Expires: ${new Date(stored.expiresAt).toISOString()}\n\n` +
-    `This request will NOT trigger any blockchain transaction or gas fee.`;
+  const { message } = stored;
+  challengeStore.delete(key);
 
   // Attempt ethers signature recovery
   let ethers;
@@ -148,10 +169,10 @@ async function verifySignature({ walletAddress, signature } = {}) {
   try {
     recoveredAddress = ethers.verifyMessage(message, signature);
   } catch (err) {
-    return { statusCode: 401, body: { error: `Signature verification failed: ${err.message}` } };
+    return { statusCode: 401, body: { error: 'Signature verification failed.' } };
   }
 
-  if (recoveredAddress.toLowerCase() !== key) {
+  if (recoveredAddress.toLowerCase() !== walletAddress.toLowerCase()) {
     return {
       statusCode: 401,
       body: {
@@ -162,8 +183,7 @@ async function verifySignature({ walletAddress, signature } = {}) {
     };
   }
 
-  // Consume the nonce — single use only
-  challengeStore.delete(key);
+  if (req) challengeStore.set(key, { verified: true, expiresAt: stored.expiresAt });
 
   return {
     statusCode: 200,
@@ -242,6 +262,7 @@ function linkWallet(userId, walletAddress) {
 }
 
 module.exports = {
+  consumeProof,
   listRoles,
   createUser,
   listUsers,

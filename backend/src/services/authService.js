@@ -99,7 +99,7 @@ async function register({ name, email, password, role }) {
     throw err;
   }
 
-  const normalizedRole = (role || '').trim().toUpperCase();
+  const normalizedRole = typeof role === 'string' ? role.trim().toUpperCase() : '';
   if (normalizedRole === ROLES.HOSPITAL_ADMIN || normalizedRole === 'ADMIN') {
     auditService.logEvent({
       action: AUDIT_ACTIONS.REGISTER_FAILED,
@@ -160,11 +160,11 @@ async function register({ name, email, password, role }) {
 /**
  * Authenticate user credentials, check lockout, and issue a hashed session
  */
-async function login({ email, password, ipAddress = null, userAgent = null }) {
+async function login({ email, password, expectedRole, ipAddress = null, userAgent = null }) {
   const genericError = new Error('Invalid email or password.');
   genericError.statusCode = 401;
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
     throw genericError;
   }
 
@@ -172,7 +172,7 @@ async function login({ email, password, ipAddress = null, userAgent = null }) {
   const db = getDb();
 
   const row = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(normalizedEmail);
-  if (!row || !row.password_hash) {
+  if (!row || !row.password_hash || row.account_status !== 'ACTIVE') {
     // Constant-time mitigation: perform dummy verify so timing does not leak user existence
     try {
       await verify('$argon2id$v=19$m=19456,t=2,p=1$7VVW8wKRn+rzesHTJ34z8w$9C/Rw9vCDJMi8cJzZ2Pls+hIktipfdUO/RU6PatxMfI', 'DummyPassword123!');
@@ -220,8 +220,12 @@ async function login({ email, password, ipAddress = null, userAgent = null }) {
     passwordMatches = false;
   }
 
+  // Re-read after asynchronous verification to serialize concurrent attempts and password changes.
+  const current = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
+  if (!current || current.password_hash !== row.password_hash || current.account_status !== 'ACTIVE' ||
+      Date.parse(current.locked_until) > Date.now()) throw genericError;
   if (!passwordMatches) {
-    const newFailCount = (row.failed_login_attempts || 0) + 1;
+    const newFailCount = (current.failed_login_attempts || 0) + 1;
     let lockedUntil = null;
 
     if (newFailCount >= LOCKOUT_THRESHOLD) {
@@ -253,6 +257,10 @@ async function login({ email, password, ipAddress = null, userAgent = null }) {
       });
       throw genericError;
     }
+  }
+
+  if (expectedRole !== undefined && expectedRole !== row.role) {
+    throw Object.assign(new Error('Please sign in through the appropriate portal.'), { statusCode: 403 });
   }
 
   // Authentication succeeded: reset failure counters and record login timestamp
@@ -303,7 +311,7 @@ function validateSession(rawToken) {
   const db = getDb();
 
   const session = db.prepare(`
-    SELECT s.id as session_id, s.user_id, s.expires_at, u.*
+    SELECT s.id as session_id, s.user_id, s.expires_at, s.last_activity_at, u.*
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
@@ -314,7 +322,8 @@ function validateSession(rawToken) {
   }
 
   // Verify expiration
-  if (new Date(session.expires_at).getTime() <= Date.now()) {
+  if (session.account_status !== 'ACTIVE' || !(Date.parse(session.expires_at) > Date.now()) ||
+      !(Date.parse(session.last_activity_at) > Date.now() - 30 * 60 * 1000)) {
     // Delete expired session
     try {
       db.prepare('DELETE FROM sessions WHERE id = ?').run(session.session_id);
@@ -366,21 +375,16 @@ function logout(rawToken) {
 
 /**
  * Secure Admin Bootstrapping
- * Allows provisioning the initial Hospital Admin if no admin exists,
- * or when provided with the secret ADMIN_BOOTSTRAP_TOKEN.
+ * Local initial setup requires a configured secret and an empty admin roster.
  */
-async function bootstrapAdmin({ name, email, password, bootstrapToken = null }) {
+async function bootstrapAdmin({ name, email, password, bootstrapToken }) {
   const db = getDb();
-  const existingAdmins = db.prepare("SELECT COUNT(*) as count FROM users WHERE role = 'HOSPITAL_ADMIN'").get();
-  const configuredSecret = process.env.ADMIN_BOOTSTRAP_TOKEN || 'medchain-admin-bootstrap-secret-key-2026';
-
-  const hasSecret = bootstrapToken && String(bootstrapToken).trim() === configuredSecret;
-  const isInitialSetup = existingAdmins.count === 0;
-
-  if (!isInitialSetup && !hasSecret) {
-    const err = new Error('Admin bootstrap forbidden: Hospital Admin already exists and invalid bootstrap token.');
-    err.statusCode = 403;
-    throw err;
+  const secret = process.env.ADMIN_BOOTSTRAP_TOKEN;
+  const hasAdmin = () => db.prepare("SELECT 1 FROM users WHERE role = 'HOSPITAL_ADMIN'").get();
+  if (process.env.NODE_ENV === 'production' || !secret || secret.length < 32 ||
+      typeof bootstrapToken !== 'string' || !crypto.timingSafeEqual(
+        Buffer.from(hashToken(secret)), Buffer.from(hashToken(bootstrapToken))) || hasAdmin()) {
+    throw Object.assign(new Error('Admin bootstrap forbidden.'), { statusCode: 403 });
   }
 
   const emailErr = validateEmail(email);
@@ -407,6 +411,7 @@ async function bootstrapAdmin({ name, email, password, bootstrapToken = null }) 
 
   const passwordHash = await hash(password, ARGON2_CONFIG);
 
+  if (hasAdmin()) throw Object.assign(new Error('Admin already exists.'), { statusCode: 403 });
   const admin = userService.createUser({
     name: name.trim(),
     role: ROLES.HOSPITAL_ADMIN,
@@ -429,44 +434,24 @@ async function bootstrapAdmin({ name, email, password, bootstrapToken = null }) 
 /**
  * Request a single-use, cryptographically random password reset token
  */
-async function requestPasswordReset(email) {
-  if (!email || typeof email !== 'string') {
-    return { message: 'If the email exists, password reset instructions have been generated.' };
-  }
-
+async function requestPasswordReset(email, deliver) {
+  const response = { message: 'Recovery is restricted to verified account owners. Contact the operator for a reset token.' };
+  if (typeof email !== 'string' || !email.trim()) return response;
   const normalized = email.trim().toLowerCase();
-  const user = userService.getUserByEmail(normalized);
-
-  if (!user) {
-    // Generic response to avoid account enumeration
-    return { message: 'If the email exists, password reset instructions have been generated.' };
-  }
-
-  // PART 13 & 14: Restrict public administrator password recovery
-  if (user.role === ROLES.HOSPITAL_ADMIN) {
-    auditService.logEvent({
-      action: 'ADMIN_PASSWORD_RESET_BLOCKED',
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role,
-      result: AUDIT_RESULTS.DENIED,
-      details: `Public password recovery attempt blocked for HOSPITAL_ADMIN (${normalized})`,
-    });
-    return {
-      message: 'Administrator password recovery is restricted. Please use the configured administrative recovery procedure.',
-    };
-  }
-
   const db = getDb();
+  const user = userService.getUserByEmail(normalized);
+  if (!user || user.role === ROLES.HOSPITAL_ADMIN || user.accountStatus !== 'ACTIVE' || !user.passwordHash) return response;
+
+  // Only a trusted delivery adapter can issue tokens. Public requests must
+  // never cancel a token already handed to a verified account owner.
+  if (typeof deliver !== 'function') return response;
+
   // Generate random 32-byte hex token
   const rawResetToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawResetToken);
   const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString();
 
-  // Invalidate any existing unused reset tokens for this user
-  try {
-    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
-  } catch {}
+  db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
 
   db.prepare(`
     INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, used, created_at)
@@ -482,22 +467,32 @@ async function requestPasswordReset(email) {
     details: `Password reset requested for ${normalized}`,
   });
 
-  const responseObj = {
-    message: 'If the email exists, password reset instructions have been generated.',
-    expiresAt,
-  };
-
-  // Only return raw resetToken in test environment for automated testing; never in production
-  if (process.env.NODE_ENV === 'test') {
-    responseObj.resetToken = rawResetToken;
-  }
-
-  return responseObj;
+  await deliver(rawResetToken);
+  return response;
 }
 
-/**
- * Reset password using a valid single-use reset token
- */
+// Run only synchronous operations while holding the SQLite write lock.
+function replacePassword(db, user, passwordHash, resetId) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (resetId) {
+      const used = db.prepare(`UPDATE password_reset_tokens SET used = 1
+        WHERE id = ? AND user_id = ? AND used = 0 AND expires_at > ?`)
+        .run(resetId, user.id, new Date().toISOString());
+      if (!used.changes) throw Object.assign(new Error('Invalid or expired password reset token.'), { statusCode: 400 });
+    }
+    const changed = db.prepare(`UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL
+      WHERE id = ? AND password_hash = ? AND account_status = 'ACTIVE'`).run(passwordHash, user.id, user.passwordHash);
+    if (!changed.changes) throw Object.assign(new Error('Account changed. Please retry.'), { statusCode: 400 });
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 async function resetPassword({ token, resetToken, newPassword }) {
   const effectiveToken = resetToken || token;
   if (!effectiveToken || typeof effectiveToken !== 'string') {
@@ -528,7 +523,7 @@ async function resetPassword({ token, resetToken, newPassword }) {
   }
 
   const user = userService.getUserById(tokenRow.user_id);
-  if (!user) {
+  if (!user || user.role === ROLES.HOSPITAL_ADMIN) {
     const err = new Error('User associated with reset token not found.');
     err.statusCode = 404;
     throw err;
@@ -537,11 +532,7 @@ async function resetPassword({ token, resetToken, newPassword }) {
   // Hash new password using Argon2id
   const newPasswordHash = await hash(newPassword, ARGON2_CONFIG);
 
-  // Update password, mark reset token as used, and revoke all active sessions
-  db.prepare('UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
-    .run(newPasswordHash, user.id);
-  db.prepare('UPDATE password_reset_tokens SET used = 1 WHERE id = ?').run(tokenRow.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  replacePassword(db, user, newPasswordHash, tokenRow.id);
 
   auditService.logEvent({
     action: AUDIT_ACTIONS.PASSWORD_RESET_COMPLETED,
@@ -594,7 +585,7 @@ async function changePassword({ userId, currentPassword, newPassword }) {
 
   const newPasswordHash = await hash(newPassword, ARGON2_CONFIG);
   const db = getDb();
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newPasswordHash, user.id);
+  replacePassword(db, user, newPasswordHash);
 
   auditService.logEvent({
     action: 'PASSWORD_CHANGED',

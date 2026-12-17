@@ -7,7 +7,7 @@ import {
 } from '../api/backend';
 import { grantAccessOnChain, revokeAccessOnChain } from '../services/web3Service';
 
-function DoctorAccessManagement({ currentUser, connectedWallet }) {
+function DoctorAccessManagement({ connectedWallet }) {
   const [doctorIdInput, setDoctorIdInput] = useState('');
   const [verifiedDoctor, setVerifiedDoctor] = useState(null);
   const [authorizedDoctors, setAuthorizedDoctors] = useState([]);
@@ -63,7 +63,7 @@ function DoctorAccessManagement({ currentUser, connectedWallet }) {
 
     try {
       // 1. Backend SQLite Grant
-      const res = await grantAccessByDoctorId({ doctorId: target.doctorId });
+      await grantAccessByDoctorId({ doctorId: target.doctorId });
 
       // 2. On-chain sync if MetaMask is connected
       if (connectedWallet && target.walletAddress) {

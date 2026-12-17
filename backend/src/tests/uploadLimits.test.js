@@ -18,6 +18,8 @@ const BASE_URL = `http://localhost:${PORT}`;
 async function main() {
   userService.clearUsers();
   recordService.clearRecords();
+  const { setupAdmin, sessionFor } = require('./sessionFixture');
+  const { asAdmin } = setupAdmin();
   const server = createServer();
   await new Promise((resolve) => server.listen(PORT, resolve));
 
@@ -38,12 +40,13 @@ async function main() {
 
   console.log('Running Module 4 upload size-limit test (limit set to 1024 bytes for this run)...\n');
 
-  const patientRes = await fetch(`${BASE_URL}/api/users`, {
+  const patientRes = await asAdmin(`${BASE_URL}/api/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Size Limit Tester', role: 'PATIENT' }),
   });
   const { user: patient } = await patientRes.json();
+  const asPatient = sessionFor(patient);
 
   await test('a file under the limit is accepted', async () => {
     const smallFile = Buffer.alloc(500, 'a'); // 500 bytes, under 1024
@@ -51,7 +54,7 @@ async function main() {
     form.append('patientId', patient.id);
     form.append('file', new Blob([smallFile], { type: 'text/plain' }), 'small.txt');
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     assert.strictEqual(res.status, 201, `expected 201, got ${res.status}`);
   });
 
@@ -61,7 +64,7 @@ async function main() {
     form.append('patientId', patient.id);
     form.append('file', new Blob([bigFile], { type: 'text/plain' }), 'big.txt');
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     assert.strictEqual(res.status, 400, `expected 400, got ${res.status}`);
   });
 

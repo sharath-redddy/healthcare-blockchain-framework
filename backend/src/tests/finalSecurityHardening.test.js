@@ -14,7 +14,7 @@ const authService = require('../services/authService');
 const userService = require('../services/userService');
 const recordService = require('../services/recordService');
 
-let server;
+let server, deliveredToken;
 let BASE_URL;
 
 function extractCookie(res) {
@@ -26,7 +26,7 @@ function extractCookie(res) {
 
 async function startTestServer() {
   resetDatabase();
-  server = createServer();
+  server = createServer({ deliverReset: token => { deliveredToken = token; } });
   await new Promise((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
   });
@@ -515,7 +515,8 @@ async function main() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'patA@test.local' }),
     });
-    const { resetToken } = await reqRes.json();
+    assert.strictEqual((await reqRes.json()).resetToken, undefined);
+    const resetToken = deliveredToken;
     assert.ok(resetToken);
 
     // First reset succeeds

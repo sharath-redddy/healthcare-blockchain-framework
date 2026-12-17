@@ -34,7 +34,8 @@ function getCookieFromResponse(res) {
 
 async function main() {
   resetDatabase();
-  const server = createServer();
+  let deliveredToken;
+  const server = createServer({ deliverReset: token => { deliveredToken = token; } });
   await new Promise((resolve) => server.listen(PORT, resolve));
 
   let passed = 0;
@@ -403,12 +404,12 @@ async function main() {
   const aliceToken = getCookieFromResponse(aliceLogin);
   const aliceUser = (await aliceLogin.json()).user;
 
-  // Provision Admin via bootstrapAdmin
+  process.env.ADMIN_BOOTSTRAP_TOKEN = require('node:crypto').randomBytes(32).toString('hex');
   const adminRes = await fetch(`${BASE_URL}/api/auth/bootstrap-admin`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      adminSecretKey: process.env.ADMIN_BOOTSTRAP_SECRET || 'dev-admin-secret-key-do-not-use-in-prod',
+      bootstrapToken: process.env.ADMIN_BOOTSTRAP_TOKEN,
       email: 'superadmin@medchain.local',
       password: 'SuperAdminPassword123!',
       name: 'Hospital Chief Administrator',
@@ -548,7 +549,7 @@ async function main() {
     const testWallet = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
     const res = await fetch(`${BASE_URL}/api/auth/challenge`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aliceToken },
       body: JSON.stringify({ walletAddress: testWallet }),
     });
     assert.strictEqual(res.status, 200);
@@ -560,7 +561,7 @@ async function main() {
   await test('POST /api/auth/verify enforces signature verification without replacing user password auth', async () => {
     const res = await fetch(`${BASE_URL}/api/auth/verify`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aliceToken },
       body: JSON.stringify({
         walletAddress: '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12',
         signature: 'invalid_signature',
@@ -586,8 +587,9 @@ async function main() {
     });
     assert.strictEqual(res.status, 200);
     const body = await res.json();
-    assert.ok(body.resetToken, 'Reset token generated');
-    resetToken = body.resetToken;
+    assert.strictEqual(body.resetToken, undefined);
+    assert.match(deliveredToken, /^[a-f0-9]{64}$/);
+    resetToken = deliveredToken;
   });
 
   await test('Password reset consumes token and updates Argon2id password hash', async () => {

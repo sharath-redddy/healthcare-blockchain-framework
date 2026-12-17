@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import Navbar from './components/Navbar';
 import LandingPortal from './components/LandingPortal';
-import PortalRoleSelection from './components/PortalRoleSelection';
 import RoleAuthView from './components/RoleAuthView';
 import PatientDashboard from './components/PatientDashboard';
 import DoctorDashboard from './components/DoctorDashboard';
@@ -58,6 +57,7 @@ function App() {
     } catch (err) {
       console.warn('Logout warning:', err);
     }
+    setConnectedWallet(null);
     setCurrentUser(null);
     setActiveSubTab(null);
     navigate('/');

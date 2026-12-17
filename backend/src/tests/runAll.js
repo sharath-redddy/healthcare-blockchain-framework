@@ -50,7 +50,11 @@ function runSuite(index) {
   const file = testFiles[index];
   const child = fork(path.join(testDir, file), [], {
     stdio: 'inherit',
-    env: { ...process.env, NODE_ENV: 'test', DB_PATH: ':memory:' },
+    env: {
+      ...process.env, NODE_ENV: 'test', DB_PATH: ':memory:', IPFS_PROVIDER: 'mock',
+      MASTER_ENCRYPTION_KEY: '', LEGACY_MASTER_ENCRYPTION_KEY: '', ADMIN_BOOTSTRAP_TOKEN: '',
+      RPC_URL: '', PRIVATE_KEY: '', CONTRACT_ADDRESS: '', ENABLE_MOCK_BLOCKCHAIN: 'false',
+    },
   });
 
   child.on('exit', (code) => {

@@ -8,6 +8,8 @@
 // 5. Hospital Admin can inspect patient-to-doctor access grants across the system.
 // 6. Hospital Admin can delete a user, immediately revoking all access.
 
+// This script resets fixtures. Never target an operator's configured database.
+Object.assign(process.env, { NODE_ENV: 'test', DB_PATH: ':memory:', IPFS_PROVIDER: 'mock' });
 const assert = require('assert');
 const { getDb, resetDatabase } = require('../database/db');
 const userService = require('../services/userService');

@@ -11,14 +11,14 @@ const { ROLES } = require('../constants/roles');
 
 // Helper to parse cookie header
 function parseCookies(req) {
-  const list = {};
+  const list = Object.create(null);
   const cookieHeader = req.headers && req.headers.cookie;
   if (!cookieHeader) return list;
 
   cookieHeader.split(';').forEach((cookie) => {
     const parts = cookie.split('=');
     if (parts.length >= 2) {
-      list[parts[0].trim()] = decodeURIComponent(parts.slice(1).join('=').trim());
+      try { list[parts[0].trim()] = decodeURIComponent(parts.slice(1).join('=').trim()); } catch { /* Ignore malformed cookies. */ }
     }
   });
   return list;

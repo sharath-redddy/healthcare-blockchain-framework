@@ -23,8 +23,10 @@ const { createServer } = require('./server');
 
 const PORT = process.env.PORT || 4000;
 
+require('./services/crypto/keyManager').verifyStoredKeys();
 const server = createServer();
-server.listen(PORT, () => {
+const host = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
+server.listen(PORT, host, () => {
   console.log(`Healthcare backend listening on http://localhost:${PORT}`);
   console.log('Module 2: User & Role Management endpoints:');
   console.log('  GET  /api/roles   - list supported roles');

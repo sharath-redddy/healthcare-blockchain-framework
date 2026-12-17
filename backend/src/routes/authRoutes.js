@@ -29,7 +29,7 @@ async function register(payload) {
   } catch (err) {
     return {
       statusCode: err.statusCode || 400,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }
@@ -42,6 +42,7 @@ async function login(payload, req) {
     const { user, token, expiresAt } = await authService.login({
       email: payload.email,
       password: payload.password,
+      expectedRole: payload.expectedRole,
       ipAddress,
       userAgent,
     });
@@ -54,14 +55,14 @@ async function login(payload, req) {
       body: {
         authenticated: true,
         user,
-        token, // Included for headless / API testing clients
+
         expiresAt,
       },
     };
   } catch (err) {
     return {
       statusCode: err.statusCode || 401,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }
@@ -111,14 +112,14 @@ async function bootstrapAdmin(payload) {
   } catch (err) {
     return {
       statusCode: err.statusCode || 403,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }
 
-async function requestPasswordReset(payload) {
+async function requestPasswordReset(payload, deliver) {
   try {
-    const result = await authService.requestPasswordReset(payload.email);
+    const result = await authService.requestPasswordReset(payload.email, deliver);
     return {
       statusCode: 200,
       body: result,
@@ -126,7 +127,7 @@ async function requestPasswordReset(payload) {
   } catch (err) {
     return {
       statusCode: err.statusCode || 400,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }
@@ -141,7 +142,7 @@ async function resetPassword(payload) {
   } catch (err) {
     return {
       statusCode: err.statusCode || 400,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }
@@ -164,7 +165,7 @@ async function changePassword(payload, req) {
   } catch (err) {
     return {
       statusCode: err.statusCode || 400,
-      body: { error: err.message },
+      body: { error: err.statusCode ? err.message : 'Unable to complete request.' },
     };
   }
 }

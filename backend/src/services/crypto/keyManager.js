@@ -1,76 +1,73 @@
-// Module 5: AES-256 Encryption — master key handling
-//
-// This "master key" is used only to envelope-encrypt (wrap) each file's
-// randomly generated per-file AES key — never the file content directly.
-// This is the seam Module 10 (RSA/ECIES key exchange) will replace: instead
-// of wrapping each file key under one master key, it will wrap a copy of
-// the file key under every authorized user's public key. Nothing else in
-// the encryption pipeline needs to change when that happens.
-//
-// The key itself is never hard-coded. It comes from the
-// MASTER_ENCRYPTION_KEY environment variable (see backend/.env.example).
-// If it's unset, a random key is generated for this process only — loudly
-// flagged as dev-only, since anything encrypted that way becomes
-// undecryptable the moment the process restarts (acceptable here since
-// the record store itself is in-memory and resets on restart too).
+// Production keys come from the environment. Local first-run keys are
+// generated only for empty stores and never overwrite a previous key.
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const KEY_LENGTH_BYTES = 32;
+let cachedMasterKey;
 
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-
-const KEY_LENGTH_BYTES = 32; // 256 bits
-
-let cachedMasterKey = null;
-
-function loadEnvKey() {
-  if (process.env.MASTER_ENCRYPTION_KEY) return;
-  try {
-    const envPath = path.resolve(__dirname, '../../../.env');
-    if (fs.existsSync(envPath)) {
-      const lines = fs.readFileSync(envPath, 'utf8').split('\n');
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('MASTER_ENCRYPTION_KEY=')) {
-          const val = trimmed.split('=')[1].trim();
-          if (val) process.env.MASTER_ENCRYPTION_KEY = val;
-        }
-      }
-    }
-  } catch {}
+function parseKey(value) {
+  if (!/^[a-fA-F0-9]{64}$/.test(value)) throw new Error('Expected a 64-character hex encryption key.');
+  return Buffer.from(value, 'hex');
 }
 
 function getMasterKey() {
   if (cachedMasterKey) return cachedMasterKey;
-
-  loadEnvKey();
-  const envKey = process.env.MASTER_ENCRYPTION_KEY;
-  if (envKey) {
-    const buf = Buffer.from(envKey, 'hex');
-    if (buf.length !== KEY_LENGTH_BYTES) {
-      throw new Error(
-        `MASTER_ENCRYPTION_KEY must be a ${KEY_LENGTH_BYTES * 2}-character hex string ` +
-          `(${KEY_LENGTH_BYTES} bytes) for AES-256. Generate one with: ` +
-          `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-      );
-    }
-    cachedMasterKey = buf;
-    return cachedMasterKey;
+  const env = process.env;
+  const root = path.resolve(__dirname, '../../..');
+  if (!env.MASTER_ENCRYPTION_KEY && (!env.NODE_ENV || env.NODE_ENV === 'development') && fs.existsSync(path.join(root, '.env'))) {
+    process.loadEnvFile(path.join(root, '.env'));
   }
-
-  // eslint-disable-next-line no-console
-  console.warn(
-    '⚠️  MASTER_ENCRYPTION_KEY not set — using an EPHEMERAL master key for this ' +
-      'process only. Records encrypted this session cannot be decrypted after a ' +
-      'restart. Set MASTER_ENCRYPTION_KEY in backend/.env for anything persistent ' +
-      '(see .env.example).'
-  );
-  cachedMasterKey = crypto.randomBytes(KEY_LENGTH_BYTES);
+  if (env.MASTER_ENCRYPTION_KEY) {
+    cachedMasterKey = parseKey(env.MASTER_ENCRYPTION_KEY);
+    if (env.NODE_ENV === 'production' &&
+        crypto.createHash('sha256').update(cachedMasterKey).digest('hex') === '752637a492c4d07b6f26cec1c468bdc51c0a6d47ecc43cfcfdcaa993d2d15a5e') {
+      cachedMasterKey = undefined;
+      throw new Error('Replace the former example key. Use LEGACY_MASTER_ENCRYPTION_KEY for recovery.');
+    }
+  } else if (env.NODE_ENV === 'test' && (!env.DB_PATH || env.DB_PATH === ':memory:')) {
+    cachedMasterKey = crypto.randomBytes(KEY_LENGTH_BYTES);
+  } else if (!env.NODE_ENV || env.NODE_ENV === 'development') {
+    const file = path.join(root, '.local-master.key');
+    if (!fs.existsSync(file)) {
+      const db = require('../../database/db').getDb();
+      if (db.prepare('SELECT 1 FROM records UNION ALL SELECT 1 FROM dev_private_keys LIMIT 1').get()) {
+        throw new Error('Encrypted data exists. Restore the original master key before startup.');
+      }
+      fs.writeFileSync(file, crypto.randomBytes(KEY_LENGTH_BYTES).toString('hex'), { flag: 'wx', mode: 0o600 });
+    }
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
+      throw new Error('Local master key must be a private regular file (chmod 600).');
+    }
+    cachedMasterKey = parseKey(fs.readFileSync(file, 'utf8').trim());
+  } else {
+    throw new Error('MASTER_ENCRYPTION_KEY is required.');
+  }
   return cachedMasterKey;
 }
 
-// Test-only helper to force key regeneration between isolated test runs.
-function _resetForTests() {
-  cachedMasterKey = null;
+// Never write using the previous key. GCM authenticates each attempted read.
+function decryptEnvelope(raw) {
+  const keys = [getMasterKey()];
+  if (process.env.LEGACY_MASTER_ENCRYPTION_KEY) keys.push(parseKey(process.env.LEGACY_MASTER_ENCRYPTION_KEY));
+  for (const key of keys) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+      decipher.setAuthTag(raw.subarray(12, 28));
+      return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
+    } catch { /* try the configured previous key */ }
+  }
+  throw new Error('Cannot authenticate encrypted data. Check the original master key.');
 }
 
-module.exports = { getMasterKey, _resetForTests, KEY_LENGTH_BYTES };
+function verifyStoredKeys() {
+  getMasterKey();
+  if (process.env.LEGACY_MASTER_ENCRYPTION_KEY) parseKey(process.env.LEGACY_MASTER_ENCRYPTION_KEY);
+  const db = require('../../database/db').getDb();
+  const rows = db.prepare('SELECT wrapped_file_key AS data FROM records UNION ALL SELECT encrypted_private_key FROM dev_private_keys');
+  for (const row of rows.iterate()) decryptEnvelope(Buffer.from(row.data, 'base64')).fill(0);
+}
+
+function _resetForTests() { cachedMasterKey = undefined; }
+module.exports = { getMasterKey, decryptEnvelope, verifyStoredKeys, _resetForTests, KEY_LENGTH_BYTES };

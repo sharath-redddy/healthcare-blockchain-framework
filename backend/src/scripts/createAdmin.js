@@ -3,7 +3,7 @@
 // Usage:
 //   npm run create-admin
 //   OR
-//   node src/scripts/createAdmin.js --name "Admin Name" --email "admin@hospital.local" --password "Password123!"
+//   node src/scripts/createAdmin.js --name "Admin Name" --email "admin@hospital.local"
 
 const readline = require('readline');
 const { hash } = require('@node-rs/argon2');
@@ -54,16 +54,26 @@ async function run(explicitOptions = {}) {
   let confirmPassword = explicitOptions.confirmPassword || cliArgs.confirmPassword || password;
 
   if (!name || !email || !password) {
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
+    let hidden = false;
+    const output = new (require('node:stream').Writable)({
+      write(chunk, encoding, done) {
+        if (!hidden) process.stdout.write(chunk, encoding);
+        done();
+      },
     });
+    const rl = readline.createInterface({ input: process.stdin, output, terminal: !!process.stdin.isTTY });
+    async function secret(label) {
+      process.stdout.write(label);
+      hidden = true;
+      try { return await prompt(rl, ''); }
+      finally { hidden = false; process.stdout.write('\n'); }
+    }
 
     try {
       if (!name) name = await prompt(rl, 'Name: ');
       if (!email) email = await prompt(rl, 'Email: ');
-      if (!password) password = await prompt(rl, 'Password: ');
-      if (!confirmPassword) confirmPassword = await prompt(rl, 'Confirm Password: ');
+      if (!password) password = await secret('Password: ');
+      if (!confirmPassword) confirmPassword = await secret('Confirm Password: ');
     } finally {
       rl.close();
     }

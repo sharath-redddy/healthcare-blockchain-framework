@@ -28,7 +28,7 @@
  * - Falls back gracefully when MetaMask is not installed.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
+import { API_BASE_URL } from '../api/origin';
 const EXPECTED_CHAIN_ID = import.meta.env.VITE_CHAIN_ID
   ? parseInt(import.meta.env.VITE_CHAIN_ID, 10)
   : 31337; // default: Hardhat local
@@ -175,14 +175,32 @@ export async function ensureCorrectNetwork() {
  *
  * @returns {Promise<string>} Verified wallet address (checksummed)
  */
-export async function getAuthenticatedWallet() {
+let pendingLink;
+export function clearPendingLink() {
+  pendingLink = null;
+}
+
+export async function proveWallet(address, purpose = 'link') {
+  if (purpose === 'link' && pendingLink?.address === address.toLowerCase() && pendingLink.until > Date.now()) {
+    pendingLink = null;
+    return;
+  }
+  await getAuthenticatedWallet(address, purpose);
+  pendingLink = null;
+}
+
+export async function getAuthenticatedWallet(expected, purpose = 'link') {
   const address = await connectWallet();
+  if (expected && address.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error('Select the requested address in MetaMask to verify ownership.');
+  }
 
   // Step 1: Get challenge from backend
   const challengeRes = await fetch(`${API_BASE_URL}/api/auth/challenge`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ walletAddress: address }),
+    body: JSON.stringify({ purpose, walletAddress: address }),
   });
 
   if (!challengeRes.ok) {
@@ -211,8 +229,9 @@ export async function getAuthenticatedWallet() {
   // Step 3: Verify signature with backend
   const verifyRes = await fetch(`${API_BASE_URL}/api/auth/verify`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ walletAddress: address, signature }),
+    body: JSON.stringify({ purpose, walletAddress: address, signature }),
   });
 
   if (!verifyRes.ok) {
@@ -221,6 +240,7 @@ export async function getAuthenticatedWallet() {
   }
 
   const { walletAddress: verifiedAddress } = await verifyRes.json();
+  pendingLink = { address: verifiedAddress.toLowerCase(), until: Date.now() + 30000 };
   return verifiedAddress;
 }
 

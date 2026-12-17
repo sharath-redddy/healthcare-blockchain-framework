@@ -150,6 +150,7 @@ function Navbar({
 
         <WalletConnect
           compact
+          selectOnly={!currentUser}
           connectedWallet={connectedWallet}
           onConnected={onWalletConnected}
           onDisconnected={onWalletDisconnected}

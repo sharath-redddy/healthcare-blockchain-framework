@@ -19,10 +19,10 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   isMetaMaskInstalled,
   connectWallet,
+  clearPendingLink,
   getCurrentChainId,
   ensureCorrectNetwork,
   getAuthenticatedWallet,
-  getConnectedAccounts,
 } from '../services/web3Service';
 
 const CHAIN_NAMES = {
@@ -45,7 +45,7 @@ function formatAddress(addr) {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
-function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact = false }) {
+function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact = false, selectOnly = false }) {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState(null);
   const [chainId, setChainId] = useState(null);
@@ -64,7 +64,8 @@ function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact =
 
     // Listen for account changes
     const handleAccountsChanged = (accounts) => {
-      if (!accounts || accounts.length === 0) {
+      if (!accounts?.length || accounts[0].toLowerCase() !== connectedWallet?.toLowerCase()) {
+        clearPendingLink();
         if (onDisconnected) onDisconnected();
       }
     };
@@ -83,16 +84,17 @@ function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact =
         window.ethereum.removeListener('chainChanged', handleChainChanged);
       }
     };
-  }, [onDisconnected, refreshChainId]);
+  }, [connectedWallet, onDisconnected, refreshChainId]);
 
   async function handleConnect() {
     setError(null);
     setConnecting(true);
     try {
-      // Full signed-challenge authentication flow
-      const verifiedAddress = await getAuthenticatedWallet();
+      // The landing page can select an account. Linking it always requires
+      // a separate authenticated session and the server's signed challenge.
+      const address = selectOnly ? await connectWallet() : await getAuthenticatedWallet();
       await refreshChainId();
-      if (onConnected) onConnected(verifiedAddress);
+      if (onConnected) onConnected(address);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -114,6 +116,7 @@ function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact =
   }
 
   function handleDisconnect() {
+    clearPendingLink();
     if (onDisconnected) onDisconnected();
   }
 

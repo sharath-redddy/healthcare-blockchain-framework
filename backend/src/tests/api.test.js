@@ -12,6 +12,8 @@ const BASE_URL = `http://localhost:${PORT}`;
 
 async function main() {
   userService.clearUsers();
+  const { setupAdmin } = require('./sessionFixture');
+  const { admin, asAdmin } = setupAdmin();
   const server = createServer();
   await new Promise((resolve) => server.listen(PORT, resolve));
 
@@ -43,7 +45,7 @@ async function main() {
   });
 
   await test('POST /api/users with a valid role returns 201 and the created user', async () => {
-    const res = await fetch(`${BASE_URL}/api/users`, {
+    const res = await asAdmin(`${BASE_URL}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Asha Rao', role: 'PATIENT' }),
@@ -56,7 +58,7 @@ async function main() {
   });
 
   await test('POST /api/users with an invalid role returns 400', async () => {
-    const res = await fetch(`${BASE_URL}/api/users`, {
+    const res = await asAdmin(`${BASE_URL}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Someone', role: 'NURSE' }),
@@ -67,7 +69,7 @@ async function main() {
   });
 
   await test('POST /api/users with a missing name returns 400', async () => {
-    const res = await fetch(`${BASE_URL}/api/users`, {
+    const res = await asAdmin(`${BASE_URL}/api/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: 'DOCTOR' }),
@@ -76,11 +78,13 @@ async function main() {
   });
 
   await test('GET /api/users reflects only the previously accepted user', async () => {
-    const res = await fetch(`${BASE_URL}/api/users`);
+    const res = await asAdmin(`${BASE_URL}/api/users`);
     const body = await res.json();
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(body.users.length, 1);
-    assert.strictEqual(body.users[0].role, 'PATIENT');
+    assert.strictEqual(body.users.length, 2);
+    const created = body.users.filter(user => user.id !== admin.id);
+    assert.strictEqual(created.length, 1);
+    assert.strictEqual(created[0].role, 'PATIENT');
   });
 
   server.close();

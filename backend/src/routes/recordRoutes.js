@@ -230,14 +230,14 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
         SELECT status, is_granted FROM access_permissions
         WHERE lower(patient_address) = ?
           AND (lower(doctor_address) = ? OR lower(provider_address) = ?)
-          AND (status = 'ACTIVE' OR is_granted = 1)
+          AND (status = 'ACTIVE' AND is_granted = 1)
       `).get(pAddr, dAddr, dAddr);
-      if (permRow && (permRow.status === 'ACTIVE' || permRow.is_granted === 1)) {
+      if (permRow && (permRow.status === 'ACTIVE' && permRow.is_granted === 1)) {
         isPermittedInDb = true;
       }
     } catch {}
 
-    if (!isPermittedInDb && blockchainService.isMockMode()) {
+    if (!isPermittedInDb) {
       auditService.logEvent({
         action: AUDIT_ACTIONS.ACCESS_DENIED,
         actorId: requester.id,

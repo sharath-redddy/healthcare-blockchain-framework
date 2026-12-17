@@ -62,7 +62,7 @@ async function getAccessibleRecords({ providerId }) {
       JOIN users u ON u.id = r.patient_id
       JOIN access_permissions ap ON lower(ap.patient_address) = lower(COALESCE(r.patient_address, u.wallet_address))
       WHERE (lower(ap.doctor_address) = ? OR lower(ap.provider_address) = ?)
-        AND (ap.status = 'ACTIVE' OR ap.is_granted = 1)
+        AND (ap.status = 'ACTIVE' AND ap.is_granted = 1)
         AND COALESCE(r.patient_address, u.wallet_address) IS NOT NULL
         AND COALESCE(r.patient_address, u.wallet_address) != ''
       ORDER BY r.uploaded_at DESC

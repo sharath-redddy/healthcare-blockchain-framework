@@ -18,6 +18,8 @@ const BASE_URL = `http://localhost:${PORT}`;
 async function main() {
   userService.clearUsers();
   recordService.clearRecords();
+  const { setupAdmin, sessionFor } = require('./sessionFixture');
+  const { asAdmin } = setupAdmin();
   const server = createServer();
   await new Promise((resolve) => server.listen(PORT, resolve));
 
@@ -39,14 +41,15 @@ async function main() {
   console.log('Running Modules 3-6 full pipeline integration tests...\n');
 
   // ---- Set up a PATIENT and a DOCTOR via the existing Module 2 API ----
-  const patientRes = await fetch(`${BASE_URL}/api/users`, {
+  const patientRes = await asAdmin(`${BASE_URL}/api/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Asha Rao', role: 'PATIENT' }),
   });
   const { user: patient } = await patientRes.json();
+  const asPatient = sessionFor(patient);
 
-  const doctorRes = await fetch(`${BASE_URL}/api/users`, {
+  const doctorRes = await asAdmin(`${BASE_URL}/api/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Dr. Iyer', role: 'DOCTOR' }),
@@ -64,7 +67,7 @@ async function main() {
     form.append('patientId', patient.id);
     form.append('file', new Blob([plaintextBuffer], { type: 'text/plain' }), 'synthetic-record.txt');
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     const body = await res.json();
 
     assert.strictEqual(res.status, 201, `expected 201, got ${res.status}: ${JSON.stringify(body)}`);
@@ -80,23 +83,32 @@ async function main() {
     uploadedRecord = body.record;
   });
 
-  await test('uploading with a non-existent patientId is rejected (400)', async () => {
+  await test('uploading with a non-existent patientId is rejected (403)', async () => {
     const form = new FormData();
     form.append('patientId', 'not-a-real-user-id');
+    const invalid = await require('../routes/recordRoutes').uploadRecord({
+      patientId: 'not-a-real-user-id', filename: 'x.txt', mimeType: 'text/plain', fileBuffer: plaintextBuffer,
+    });
+    assert.strictEqual(invalid.statusCode, 400);
     form.append('file', new Blob([plaintextBuffer], { type: 'text/plain' }), 'x.txt');
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
-    assert.strictEqual(res.status, 400);
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    assert.strictEqual(res.status, 403);
   });
 
-  await test('uploading as a DOCTOR (not a PATIENT) is rejected (400)', async () => {
+  await test('uploading as a DOCTOR (not a PATIENT) is rejected (403)', async () => {
     const form = new FormData();
     form.append('patientId', doctor.id);
     form.append('file', new Blob([plaintextBuffer], { type: 'text/plain' }), 'x.txt');
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const invalid = await require('../routes/recordRoutes').uploadRecord({
+      patientId: doctor.id, filename: 'x.txt', mimeType: 'text/plain', fileBuffer: plaintextBuffer,
+    });
+    assert.strictEqual(invalid.statusCode, 400);
+    assert.match(invalid.body.error, /not a PATIENT/i);
+    const res = await sessionFor(doctor)(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     const body = await res.json();
-    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.status, 403);
     assert.ok(/not a PATIENT/i.test(body.error));
   });
 
@@ -104,7 +116,7 @@ async function main() {
     const form = new FormData();
     form.append('patientId', patient.id);
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     assert.strictEqual(res.status, 400);
   });
 
@@ -117,14 +129,14 @@ async function main() {
       'malware.exe'
     );
 
-    const res = await fetch(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
+    const res = await asPatient(`${BASE_URL}/api/records/upload`, { method: 'POST', body: form });
     const body = await res.json();
     assert.strictEqual(res.status, 400);
     assert.ok(/Unsupported file type/i.test(body.error));
   });
 
   await test('GET /api/records?patientId=... lists only that patient\'s records', async () => {
-    const res = await fetch(`${BASE_URL}/api/records?patientId=${patient.id}`);
+    const res = await asPatient(`${BASE_URL}/api/records?patientId=${patient.id}`);
     const body = await res.json();
     assert.strictEqual(res.status, 200);
     assert.strictEqual(body.records.length, 1);
@@ -132,7 +144,7 @@ async function main() {
   });
 
   await test('GET /api/records/:id/encrypted-file returns bytes that are NOT the plaintext', async () => {
-    const res = await fetch(`${BASE_URL}/api/records/${uploadedRecord.id}/encrypted-file`);
+    const res = await asPatient(`${BASE_URL}/api/records/${uploadedRecord.id}/encrypted-file`);
     assert.strictEqual(res.status, 200);
     const arrayBuffer = await res.arrayBuffer();
     const downloadedEncrypted = Buffer.from(arrayBuffer);
@@ -156,7 +168,7 @@ async function main() {
   });
 
   await test('downloading the encrypted file for a non-existent record returns 404', async () => {
-    const res = await fetch(`${BASE_URL}/api/records/not-a-real-record-id/encrypted-file`);
+    const res = await asPatient(`${BASE_URL}/api/records/not-a-real-record-id/encrypted-file`);
     assert.strictEqual(res.status, 404);
   });
 

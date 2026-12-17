@@ -1,3 +1,10 @@
+import { API_BASE_URL } from './origin';
+import { clearPendingLink, proveWallet } from '../services/web3Service';
+
+function apiFetch(url, options) {
+  return fetch(url, { ...options, credentials: 'include' });
+}
+
 // Module 2: User & Role Management
 // Module 4/6: Medical Record Upload & Listing
 // Module 9: Access Control & Wallet Linking
@@ -6,16 +13,14 @@
 // Module 12: Record Retrieval & Decryption
 // Module 13: Audit Trail
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
-
 export async function fetchRoles() {
-  const res = await fetch(`${API_BASE_URL}/api/roles`);
+  const res = await apiFetch(`${API_BASE_URL}/api/roles`);
   if (!res.ok) throw new Error('Failed to fetch roles from backend.');
   return res.json();
 }
 
 export async function registerUser({ name, role }) {
-  const res = await fetch(`${API_BASE_URL}/api/users`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, role }),
@@ -28,13 +33,13 @@ export async function registerUser({ name, role }) {
 }
 
 export async function fetchUsers() {
-  const res = await fetch(`${API_BASE_URL}/api/users`);
+  const res = await apiFetch(`${API_BASE_URL}/api/users`);
   if (!res.ok) throw new Error('Failed to fetch users from backend.');
   return res.json();
 }
 
 export async function fetchDoctors() {
-  const res = await fetch(`${API_BASE_URL}/api/users/doctors`);
+  const res = await apiFetch(`${API_BASE_URL}/api/users/doctors`);
   if (!res.ok) throw new Error('Failed to fetch doctors from backend.');
   const body = await res.json();
   return body.doctors || [];
@@ -49,7 +54,7 @@ export async function uploadRecord({ patientId, file }) {
   formData.append('patientId', patientId);
   formData.append('file', file);
 
-  const res = await fetch(`${API_BASE_URL}/api/records/upload`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/records/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -61,7 +66,7 @@ export async function uploadRecord({ patientId, file }) {
 }
 
 export async function fetchRecordsForPatient(patientId) {
-  const res = await fetch(`${API_BASE_URL}/api/records?patientId=${encodeURIComponent(patientId)}`);
+  const res = await apiFetch(`${API_BASE_URL}/api/records?patientId=${encodeURIComponent(patientId)}`);
   const body = await res.json();
   if (!res.ok) {
     throw new Error(body.error || 'Failed to fetch records.');
@@ -78,7 +83,8 @@ export function encryptedFileDownloadUrl(recordId) {
 // ---------------------------------------------------------------------
 
 export async function linkWallet({ userId, walletAddress }) {
-  const res = await fetch(`${API_BASE_URL}/api/users/${userId}/wallet`, {
+  await proveWallet(walletAddress);
+  const res = await apiFetch(`${API_BASE_URL}/api/users/${userId}/wallet`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ walletAddress }),
@@ -91,7 +97,7 @@ export async function linkWallet({ userId, walletAddress }) {
 }
 
 export async function grantAccess({ patientId, providerId }) {
-  const res = await fetch(`${API_BASE_URL}/api/access/grant`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/access/grant`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ patientId, providerId }),
@@ -104,7 +110,7 @@ export async function grantAccess({ patientId, providerId }) {
 }
 
 export async function revokeAccess({ patientId, providerId }) {
-  const res = await fetch(`${API_BASE_URL}/api/access/revoke`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/access/revoke`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ patientId, providerId }),
@@ -117,7 +123,7 @@ export async function revokeAccess({ patientId, providerId }) {
 }
 
 export async function fetchAccessStatus({ patientId, providerId }) {
-  const res = await fetch(`${API_BASE_URL}/api/access/${patientId}/${providerId}`);
+  const res = await apiFetch(`${API_BASE_URL}/api/access/${patientId}/${providerId}`);
   const body = await res.json();
   if (!res.ok) {
     throw new Error(body.error || 'Failed to fetch access status.');
@@ -130,7 +136,7 @@ export async function fetchAccessStatus({ patientId, providerId }) {
 // ---------------------------------------------------------------------
 
 export async function generateKeysForUser(userId) {
-  const res = await fetch(`${API_BASE_URL}/api/users/${userId}/keys`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/users/${userId}/keys`, {
     method: 'POST',
   });
   const body = await res.json();
@@ -141,7 +147,7 @@ export async function generateKeysForUser(userId) {
 }
 
 export async function fetchUserPublicKey(userId) {
-  const res = await fetch(`${API_BASE_URL}/api/users/${userId}/public-key`);
+  const res = await apiFetch(`${API_BASE_URL}/api/users/${userId}/public-key`);
   const body = await res.json();
   if (!res.ok) {
     throw new Error(body.error || 'Failed to fetch public key.');
@@ -154,7 +160,7 @@ export async function fetchUserPublicKey(userId) {
 // ---------------------------------------------------------------------
 
 export async function fetchAccessibleRecords({ providerId }) {
-  const res = await fetch(`${API_BASE_URL}/api/provider/accessible-records?providerId=${encodeURIComponent(providerId)}`);
+  const res = await apiFetch(`${API_BASE_URL}/api/provider/accessible-records?providerId=${encodeURIComponent(providerId)}`);
   const body = await res.json();
   if (!res.ok) {
     throw new Error(body.error || 'Failed to fetch accessible records.');
@@ -172,7 +178,7 @@ export function decryptedFileDownloadUrl(recordId, requesterId) {
 
 export async function downloadDecryptedRecord({ recordId, requesterId, defaultFilename = 'medical-record' }) {
   const url = decryptedFileDownloadUrl(recordId, requesterId);
-  const res = await fetch(url);
+  const res = await apiFetch(url);
   if (!res.ok) {
     const errorJson = await res.json().catch(() => ({}));
     throw new Error(errorJson.error || `Failed to retrieve decrypted record (HTTP ${res.status}).`);
@@ -207,7 +213,7 @@ export async function fetchAuditLogs({ patientId, providerId, adminId } = {}) {
   if (providerId) params.append('providerId', providerId);
   if (adminId) params.append('adminId', adminId);
 
-  const res = await fetch(`${API_BASE_URL}/api/audit?${params.toString()}`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/audit?${params.toString()}`, {
     credentials: 'include',
   });
   const body = await res.json();
@@ -218,7 +224,7 @@ export async function fetchAuditLogs({ patientId, providerId, adminId } = {}) {
 }
 
 export async function adminListUsers() {
-  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/admin/users`, {
     credentials: 'include',
   });
   const body = await res.json();
@@ -229,7 +235,8 @@ export async function adminListUsers() {
 }
 
 export async function adminRegisterUser({ name, role, walletAddress }) {
-  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+  if (walletAddress?.trim()) await proveWallet(walletAddress.trim(), 'provision');
+  const res = await apiFetch(`${API_BASE_URL}/api/admin/users`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -243,7 +250,7 @@ export async function adminRegisterUser({ name, role, walletAddress }) {
 }
 
 export async function adminDeleteUser({ userId }) {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}`,
     {
       method: 'DELETE',
@@ -259,7 +266,7 @@ export async function adminDeleteUser({ userId }) {
 }
 
 export async function adminFetchAccessGrants() {
-  const res = await fetch(`${API_BASE_URL}/api/admin/access-grants`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/admin/access-grants`, {
     credentials: 'include',
   });
   const body = await res.json();
@@ -270,7 +277,8 @@ export async function adminFetchAccessGrants() {
 }
 
 export async function adminLinkWallet({ adminId, walletAddress }) {
-  const res = await fetch(`${API_BASE_URL}/api/admin/link-wallet`, {
+  await proveWallet(walletAddress);
+  const res = await apiFetch(`${API_BASE_URL}/api/admin/link-wallet`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -288,7 +296,7 @@ export async function adminLinkWallet({ adminId, walletAddress }) {
 // ---------------------------------------------------------------------
 
 export async function authRegister({ name, email, password, role }) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -301,12 +309,12 @@ export async function authRegister({ name, email, password, role }) {
   return body.user;
 }
 
-export async function authLogin({ email, password }) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+export async function authLogin({ email, password, expectedRole }) {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, expectedRole }),
   });
   const body = await res.json();
   if (!res.ok) {
@@ -318,7 +326,7 @@ export async function authLogin({ email, password }) {
 }
 
 export async function authMe() {
-  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/me`, {
     credentials: 'include',
   });
   if (!res.ok) return null;
@@ -327,7 +335,8 @@ export async function authMe() {
 }
 
 export async function authLogout() {
-  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+  clearPendingLink();
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   });
@@ -338,11 +347,11 @@ export async function authLogout() {
 }
 
 export async function authBootstrapAdmin({ adminSecretKey, email, password, name }) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/bootstrap-admin`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/bootstrap-admin`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ adminSecretKey, email, password, name }),
+    body: JSON.stringify({ bootstrapToken: adminSecretKey, email, password, name }),
   });
   const body = await res.json();
   if (!res.ok) {
@@ -352,7 +361,7 @@ export async function authBootstrapAdmin({ adminSecretKey, email, password, name
 }
 
 export async function authRequestPasswordReset({ email }) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/reset-password-request`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/reset-password-request`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -366,7 +375,7 @@ export async function authRequestPasswordReset({ email }) {
 }
 
 export async function authResetPassword({ token, newPassword }) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/auth/reset-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -384,7 +393,7 @@ export async function authResetPassword({ token, newPassword }) {
 // ---------------------------------------------------------------------
 
 export async function verifyDoctorById(doctorId) {
-  const res = await fetch(`${API_BASE_URL}/api/doctors/${encodeURIComponent(doctorId)}`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/doctors/${encodeURIComponent(doctorId)}`, {
     credentials: 'include',
   });
   const body = await res.json();
@@ -395,7 +404,7 @@ export async function verifyDoctorById(doctorId) {
 }
 
 export async function grantAccessByDoctorId({ doctorId }) {
-  const res = await fetch(`${API_BASE_URL}/api/access/grant-by-doctor-id`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/access/grant-by-doctor-id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -409,7 +418,7 @@ export async function grantAccessByDoctorId({ doctorId }) {
 }
 
 export async function revokeAccessByDoctorId({ doctorId }) {
-  const res = await fetch(`${API_BASE_URL}/api/access/revoke-by-doctor-id`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/access/revoke-by-doctor-id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -423,7 +432,7 @@ export async function revokeAccessByDoctorId({ doctorId }) {
 }
 
 export async function fetchPatientAuthorizedDoctors() {
-  const res = await fetch(`${API_BASE_URL}/api/access/patient-authorized-doctors`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/access/patient-authorized-doctors`, {
     credentials: 'include',
   });
   const body = await res.json();
@@ -434,7 +443,7 @@ export async function fetchPatientAuthorizedDoctors() {
 }
 
 export async function fetchAuthorizedPatientsForDoctor() {
-  const res = await fetch(`${API_BASE_URL}/api/provider/authorized-patients`, {
+  const res = await apiFetch(`${API_BASE_URL}/api/provider/authorized-patients`, {
     credentials: 'include',
   });
   const body = await res.json();

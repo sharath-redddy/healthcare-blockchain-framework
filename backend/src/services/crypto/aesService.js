@@ -46,12 +46,7 @@ function wrapFileKey(fileKey) {
 }
 
 function unwrapFileKey(wrappedKeyBase64) {
-  const masterKey = getMasterKey();
-  const raw = Buffer.from(wrappedKeyBase64, 'base64');
-  const iv = raw.subarray(0, IV_LENGTH);
-  const authTag = raw.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-  const ciphertext = raw.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
-  return decryptBuffer({ iv, authTag, ciphertext }, masterKey);
+  return require('./keyManager').decryptEnvelope(Buffer.from(wrappedKeyBase64, 'base64'));
 }
 
 // ---- Top-level pipeline functions used by the upload/retrieval flow. ----

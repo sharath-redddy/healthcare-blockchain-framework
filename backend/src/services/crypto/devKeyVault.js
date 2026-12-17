@@ -5,11 +5,9 @@
 // They are encrypted using AES-256-GCM envelope encryption under the master key.
 
 const { getMasterKey } = require('./keyManager');
-const { encryptBuffer, decryptBuffer } = require('./aesService');
+const { encryptBuffer } = require('./aesService');
 const { getDb } = require('../../database/db');
 
-const IV_LENGTH = 12;
-const AUTH_TAG_LENGTH = 16;
 
 function storePrivateKey(userId, privateKeyPem) {
   const masterKey = getMasterKey();
@@ -37,18 +35,8 @@ function getPrivateKey(userId) {
   const row = stmt.get(userId);
   if (!row || !row.encrypted_private_key) return null;
 
-  try {
-    const raw = Buffer.from(row.encrypted_private_key, 'base64');
-    const iv = raw.subarray(0, IV_LENGTH);
-    const authTag = raw.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-    const ciphertext = raw.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
-    const masterKey = getMasterKey();
-    const decrypted = decryptBuffer({ iv, authTag, ciphertext }, masterKey);
-    return decrypted.toString('utf8');
-  } catch (err) {
-    console.error(`Failed to decrypt private key for user ${userId}:`, err.message);
-    return null;
-  }
+  const raw = Buffer.from(row.encrypted_private_key, 'base64');
+  return require('./keyManager').decryptEnvelope(raw).toString('utf8');
 }
 
 function clearVault() {

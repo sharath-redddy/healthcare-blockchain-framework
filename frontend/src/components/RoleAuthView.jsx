@@ -92,7 +92,7 @@ function RoleAuthView({
     setLoading(true);
 
     try {
-      const result = await authLogin({ email: email.trim(), password });
+      const result = await authLogin({ email: email.trim(), password, expectedRole: targetBackendRole });
       const user = result.user;
 
       // Verify role matches selected portal
@@ -158,7 +158,7 @@ function RoleAuthView({
       });
 
       // Automatically sign in the user
-      const loginResult = await authLogin({ email: email.trim(), password });
+      const loginResult = await authLogin({ email: email.trim(), password, expectedRole: targetBackendRole });
       const authenticatedUser = loginResult.user || createdUser;
 
       if (isDoctor && createdUser.doctorId) {

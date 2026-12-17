@@ -68,7 +68,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 
 | Layer | Technology | Rationale |
 |---|---|---|
-| **Frontend** | React 18, Vite 5 | Fast HMR, responsive SPA, custom modern CSS design system |
+| **Frontend** | React 18, Vite 7 | Fast HMR, responsive SPA, custom modern CSS design system |
 | **Backend** | Node.js (Built-in `http`, `crypto`) | Zero runtime dependency overhead for core routing & crypto |
 | **Blockchain** | Solidity 0.8.24, Hardhat, Ethers.js v6 | EVM Layer-2 compatibility (Polygon Amoy / Arbitrum Sepolia) |
 | **Decentralized Storage** | IPFS (Pinata SDK / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
@@ -81,8 +81,8 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 ## 🛠️ Quickstart & Local Setup
 
 ### 1. Prerequisites
-- **Node.js** v18+ (Node 20+ recommended)
-- **npm** v9+
+- **Node.js** 24 LTS
+- **npm** 11
 - Modern Web Browser (MetaMask extension optional for live on-chain tests)
 
 ### 2. Clone & Inspect Workspace
@@ -91,28 +91,29 @@ cd healthcare-blockchain-framework
 ```
 
 ### 3. Backend Setup & Test Suite
-The backend is completely self-contained and requires no external packages to run all unit and integration tests:
+Use a separate terminal for each service and start in the repository root.
+
 ```powershell
 cd backend
+npm ci
 npm test
-```
-*Expected Output:*
-```
-================================================================
- Test Suites Summary: 16 passed, 0 failed of 16 total.
-================================================================
+node src/tests/verifySqlitePersistence.js
+npm start
 ```
 
-To start the backend API server:
-```powershell
-npm start
-# Server listens on http://localhost:4000
-```
+The development API listens on loopback port 4000. Use synthetic data. For a local simulation set `ENABLE_MOCK_BLOCKCHAIN=true` and `IPFS_PROVIDER=mock` in the ignored `backend/.env`. To test local IPFS, start Kubo on loopback port 5001 and run `node src/tests/realIpfsAndWallet.test.js` from the backend directory.
+
+- Use `npm run create-admin` on a trusted terminal and enter the password at the prompt. Sign in through the existing administrator portal.
+- Sessions use HttpOnly cookies with a 30-minute idle timeout and a 24-hour maximum lifetime. Local Vite origins on ports 5173 and 4173 are allowed. Configure exact comma-separated origins with `ALLOWED_ORIGINS` for other ports or HTTPS.
+- Link a wallet by signing with the selected MetaMask account. An administrator provisioning a profile with a wallet needs a signature from that wallet. A profile can also be created without a wallet.
+- For patient or doctor recovery, verify identity separately and use `npm run issue-reset` in a private terminal. Convey the single-use token securely. It expires after 15 minutes. No email provider is configured.
+- Back up the database, encrypted storage and original encryption key separately. A new local database can create a private `backend/.local-master.key`. Existing installations should retain their original `MASTER_ENCRYPTION_KEY`. Production requires a private 64-character hexadecimal key. During a transition, `LEGACY_MASTER_ENCRYPTION_KEY` enables reads with the previous key. Keep it available until every old envelope has been migrated and verified. Changing configuration alone does not re-encrypt old records.
 
 ### 4. Frontend Setup & Build
 ```powershell
 cd frontend
-npm install
+npm ci
+npm run lint
 npm run build     # Verifies production asset bundling
 npm run dev       # Starts Vite development server at http://localhost:5173
 ```
@@ -121,6 +122,8 @@ npm run dev       # Starts Vite development server at http://localhost:5173
 The framework includes automatic mock fallbacks (`ENABLE_MOCK_BLOCKCHAIN=true`), so live nodes are not required for development or demonstration. To connect a live local Ethereum/L2 node:
 ```powershell
 cd blockchain
+npm ci
+npm test
 npx hardhat node                                              # Terminal 1
 npx hardhat run scripts/deploy.js --network localhost         # Terminal 2
 ```
@@ -142,7 +145,7 @@ RPC_URL=http://127.0.0.1:8545
 
 ---
 
-## 🧪 Comprehensive Test Coverage (16 Suites)
+## 🧪 Test Coverage (21 backend suites plus security regressions)
 
 All 16 test suites run via `node src/tests/runAll.js`:
 - `roleService.test.js` — Role definitions and validation.
