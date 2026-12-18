@@ -91,6 +91,8 @@ cd healthcare-blockchain-framework
 ```
 
 ### 3. Backend Setup & Test Suite
+
+SQLite remains the local default. For PostgreSQL, set the backend-only `DATABASE_URL`. Production requires PostgreSQL. Before pointing the application at existing data, back up the database and keys and rehearse on an isolated copy. See [database selection, Neon Free setup, migrations and recovery](docs/database.md).
 Use a separate terminal for each service and start in the repository root.
 
 ```powershell

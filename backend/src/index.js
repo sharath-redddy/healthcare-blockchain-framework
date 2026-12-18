@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const envPath = path.join(__dirname, '../.env');
-if (fs.existsSync(envPath)) {
+if (!process.env.ISOLATED_TEST && fs.existsSync(envPath)) {
   const lines = fs.readFileSync(envPath, 'utf8').split('\n');
   for (const line of lines) {
     const trimmed = line.trim();

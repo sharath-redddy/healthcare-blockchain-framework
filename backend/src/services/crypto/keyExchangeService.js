@@ -45,14 +45,19 @@ function wrapAesKey(aesKeyBuffer, recipientPublicKeyPem) {
 function unwrapAesKey(wrappedKeyBase64, recipientPrivateKeyPem) {
   const wrapped = Buffer.from(wrappedKeyBase64, 'base64');
   // Throws (tamper/wrong-key detection) if padding/decryption fails.
-  return crypto.privateDecrypt(
-    {
-      key: recipientPrivateKeyPem,
-      padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: OAEP_HASH,
-    },
-    wrapped
-  );
+  try {
+    return crypto.privateDecrypt(
+      {
+        key: recipientPrivateKeyPem,
+        padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: OAEP_HASH,
+      },
+      wrapped
+    );
+  } catch {
+    // Wrong recipient and damaged ciphertext must have the same public error.
+    throw new Error('RSA-OAEP decryption error.');
+  }
 }
 
 /**

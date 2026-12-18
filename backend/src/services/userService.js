@@ -135,7 +135,13 @@ function listDoctorsWithWallets() {
 
 // Module 9: links/updates a user's wallet address (format already
 // validated by the caller — see routes/userRoutes.js linkWallet).
+const { transaction } = require('../database/migrate');
+
 function updateWalletAddress(userId, walletAddress) {
+  return transaction(getDb(), () => linkWallet(userId, walletAddress));
+}
+
+function linkWallet(userId, walletAddress) {
   const user = getUserById(userId);
   if (!user) return null;
   const db = getDb();
@@ -164,9 +170,7 @@ function updateWalletAddress(userId, walletAddress) {
   // Guarantee record-owned patient_address synchronization:
   // If this user is a PATIENT, backfill any existing records owned by this patient
   if (user.role === 'PATIENT' && walletAddress) {
-    try {
-      db.prepare("UPDATE records SET patient_address = ? WHERE patient_id = ? AND (patient_address IS NULL OR patient_address = '')").run(walletAddress, userId);
-    } catch {}
+    db.prepare("UPDATE records SET patient_address = ? WHERE patient_id = ? AND (patient_address IS NULL OR patient_address = '')").run(walletAddress, userId);
   }
 
   return user;
@@ -175,34 +179,20 @@ function updateWalletAddress(userId, walletAddress) {
 // Module 13 / Admin Governance: Deletes a user and cascades related records,
 // keypairs, and access permissions.
 function deleteUser(userId) {
-  const user = getUserById(userId);
-  if (!user) return false;
   const db = getDb();
-  if (user.walletAddress) {
-    const w = user.walletAddress.toLowerCase();
-    try {
-      db.prepare(
-        'DELETE FROM access_permissions WHERE lower(patient_address) = ? OR lower(provider_address) = ? OR lower(doctor_address) = ?'
-      ).run(w, w, w);
-    } catch {}
-  }
-  try {
+  return transaction(db, () => {
+    const user = getUserById(userId);
+    if (!user) return false;
+    if (user.walletAddress) {
+      const wallet = user.walletAddress.toLowerCase();
+      db.prepare(`DELETE FROM access_permissions WHERE lower(patient_address) = ?
+        OR lower(provider_address) = ? OR lower(doctor_address) = ?`).run(wallet, wallet, wallet);
+    }
     db.prepare('DELETE FROM public_keys WHERE user_id = ?').run(userId);
-  } catch {}
-  try {
     db.prepare('DELETE FROM dev_private_keys WHERE user_id = ?').run(userId);
-  } catch {}
-  try {
-    db.prepare('DELETE FROM records WHERE patient_id = ?').run(userId);
-  } catch {}
-  try {
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-  } catch {}
-  try {
-    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(userId);
-  } catch {}
-  const res = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
-  return res.changes > 0;
+    // Records, sessions, reset tokens and chain operations have cascading FKs.
+    return db.prepare('DELETE FROM users WHERE id = ?').run(userId).changes > 0;
+  });
 }
 
 function getDoctorByDoctorId(doctorId) {

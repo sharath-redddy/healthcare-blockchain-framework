@@ -61,10 +61,10 @@ function decryptEnvelope(raw) {
   throw new Error('Cannot authenticate encrypted data. Check the original master key.');
 }
 
-function verifyStoredKeys() {
+function verifyStoredKeys(db) {
   getMasterKey();
   if (process.env.LEGACY_MASTER_ENCRYPTION_KEY) parseKey(process.env.LEGACY_MASTER_ENCRYPTION_KEY);
-  const db = require('../../database/db').getDb();
+  db ??= require('../../database/db').getDb();
   const rows = db.prepare('SELECT wrapped_file_key AS data FROM records UNION ALL SELECT encrypted_private_key FROM dev_private_keys');
   for (const { payload } of db.prepare('SELECT payload FROM chain_operations WHERE payload IS NOT NULL').iterate()) {
     decryptEnvelope(Buffer.from(JSON.parse(payload).wrappedFileKey, 'base64')).fill(0);

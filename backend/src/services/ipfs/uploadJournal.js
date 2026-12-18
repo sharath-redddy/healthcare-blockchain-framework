@@ -19,11 +19,11 @@ function begin(mode) {
 // Preserve confirmation history across account and record deletion.
 function review() {
   return getDb().prepare(`SELECT id, provider, cid, started_at FROM storage_uploads s
-    WHERE confirmed=0 AND started_at <= datetime('now','-24 hours')
+    WHERE confirmed=0 AND started_at <= ?
     AND NOT EXISTS (SELECT 1 FROM records r WHERE r.cid=s.cid)
     AND NOT EXISTS (SELECT 1 FROM storage_uploads f WHERE f.cid=s.cid AND f.confirmed=1)
     AND NOT EXISTS (SELECT 1 FROM chain_operations o WHERE o.method='addRecord'
       AND o.target=s.cid AND o.status IN ('prepared','pending','confirmed'))
-    ORDER BY started_at`).all();
+    ORDER BY started_at`).all(new Date(Date.now() - 86400000).toISOString().slice(0, 19).replace('T', ' '));
 }
 module.exports = { begin, review };

@@ -22,7 +22,7 @@ Solidity smart contracts deployed to an Ethereum Layer-2 network (Polygon or Arb
 
 ### 4. Storage Layer — IPFS
 Off-chain storage for **AES-256 encrypted** medical files. Only the resulting CID is referenced on-chain.
-The [storage service](encrypted-storage.md) validates provider configuration, records a non-identifying upload reference in SQLite and sends encrypted bytes to Kubo, local mock storage or Pinata v3. Remote uploads require a validated CID and byte-for-byte read-back. Each record keeps its original provider. Production rejects mock writes and missing provider settings.
+The [storage service](encrypted-storage.md) validates provider configuration, records a non-identifying upload reference in the configured database and sends encrypted bytes to Kubo, local mock storage or Pinata v3. Remote uploads require a validated CID and byte-for-byte read-back. Each record keeps its original provider. Production rejects mock writes and missing provider settings.
 
 ### 5. Security Layer
 - **AES-256-GCM** — authenticated symmetric encryption for medical documents. Random 32-byte key per file.
@@ -80,10 +80,10 @@ Patient
   → AccessGranted / AccessRevoked event
   → POST /api/chain/operations/:id with the transaction hash
   → API verifies sender, call, receipt, canonical block, event and contract state
-  → SQLite commits the permission and confirmation together
+  → The database commits the permission and confirmation together
 ```
 
-**Implemented across all layers (Modules 9, 11, 12, 13, 14, 15):** Record CIDs are referenced on-chain, permissions are checked prior to retrieval, and confirmed transactions are logged in SQLite. Record registration uses the same journal with the encrypted file CID and a wrapped file key. Startup recovery searches events after the saved starting block when a browser did not supply the hash.
+**Implemented across all layers (Modules 9, 11, 12, 13, 14, 15):** Record CIDs are referenced on-chain, permissions are checked prior to retrieval, and confirmed transactions are logged in the configured database. Record registration uses the same journal with the encrypted file CID and a wrapped file key. Startup recovery searches events after the saved starting block when a browser did not supply the hash.
 
 ## Access Flow (Doctor / Hospital Retrieval & Decryption — Fully Implemented)
 
@@ -111,3 +111,8 @@ Doctor / Hospital
 | Storage provider mentioned | Generic IPFS/cloud | IPFS via Pinata API |
 
 No other deviations currently exist. This table will be updated only if a genuine conflict arises during implementation.
+
+
+## Database access
+
+The [database adapter](database.md) supports SQLite for local development and PostgreSQL via a bounded worker connection. All service queries use the same parameterized interface. Transaction-scoped locks serialize competing writes for authentication, wallet changes, account deletion and clinical record publication. Network calls and wallet prompts happen outside those transactions.

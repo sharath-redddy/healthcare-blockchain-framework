@@ -1,3 +1,4 @@
+const { transaction } = require('../../database/migrate');
 // HTTP accepts a transaction hash, never a client receipt. Only the configured
 // node can supply evidence for a prepared, session-owned operation.
 const { randomUUID } = require('node:crypto');
@@ -45,7 +46,7 @@ function get(id) {
 
 function list(patientId) {
   return getDb().prepare(`SELECT * FROM chain_operations
-    WHERE patient_id = ? AND status IN ('prepared','pending') ORDER BY rowid`).all(patientId);
+    WHERE patient_id = ? AND status IN ('prepared','pending') ORDER BY start_block, id`).all(patientId);
 }
 
 function identitiesMatch(op) {
@@ -99,16 +100,18 @@ async function prepare(method, patient, provider, payload) {
     if (provider && Number(await contract.getRole(target)) !== roles[provider.role]) {
       return fail(409, 'The provider wallet is not registered with the correct on-chain role.');
     }
-    const id = randomUUID();
-    if (!identitiesMatch({ patient_id: patient.id, patient: wallet, provider_id: provider?.id, target })) return mismatch();
-    if (provider && list(patient.id).some(row => row.provider_id === provider.id)) {
-      return fail(409, 'Resolve the outstanding transaction for this provider first.');
-    }
-    db.prepare(`INSERT INTO chain_operations
-      (id, patient_id, provider_id, patient, target, method, chain_id, contract, start_block, anchor, payload)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, patient.id, provider?.id || null, wallet,
-        target, method, CHAIN_ID, CONTRACT_ADDRESS, block.number, block.hash, payload ? JSON.stringify(payload) : null);
-    return pending(get(id));
+    return transaction(getDb(), () => {
+      const id = randomUUID();
+      if (!identitiesMatch({ patient_id: patient.id, patient: wallet, provider_id: provider?.id, target })) return mismatch();
+      if (provider && list(patient.id).some(row => row.provider_id === provider.id)) {
+        return fail(409, 'Resolve the outstanding transaction for this provider first.');
+      }
+      db.prepare(`INSERT INTO chain_operations
+        (id, patient_id, provider_id, patient, target, method, chain_id, contract, start_block, anchor, payload)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, patient.id, provider?.id || null, wallet,
+          target, method, CHAIN_ID, CONTRACT_ADDRESS, block.number, block.hash, payload ? JSON.stringify(payload) : null);
+      return pending(get(id));
+    });
   } catch { return unavailable(); }
 }
 

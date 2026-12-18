@@ -23,7 +23,6 @@ let cachedProvider = null;
 let cachedContract = null;
 
 let mockModeEnabled = process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
-const mockAccess = new Map(); // "patientAddr:providerAddr" -> boolean
 const mockRecords = new Map(); // recordId -> { id, patient, cid, timestamp }
 let mockRecordCounter = 0;
 
@@ -33,7 +32,6 @@ function enableMockMode() {
 
 function disableMockMode() {
   mockModeEnabled = false;
-  mockAccess.clear();
   mockRecords.clear();
   mockRecordCounter = 0;
   try {
@@ -46,24 +44,18 @@ function isMockMode() {
   return mockModeEnabled || process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
 }
 
-function setMockAccess(patientAddress, providerAddress, granted) {
+function setMockAccess(patientAddress, providerAddress, granted, txHash = null) {
   const p = patientAddress.toLowerCase();
   const d = providerAddress.toLowerCase();
-  const key = `${p}:${d}`;
-  mockAccess.set(key, Boolean(granted));
-  try {
-    const db = getDb();
-    const stmt = db.prepare(`
-      INSERT INTO access_permissions (id, patient_address, provider_address, doctor_address, is_granted, status, tx_hash, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(patient_address, provider_address) DO UPDATE SET
-        doctor_address = excluded.doctor_address,
-        is_granted = excluded.is_granted,
-        status = excluded.status,
-        updated_at = excluded.updated_at
-    `);
-    stmt.run(randomUUID(), p, d, d, granted ? 1 : 0, granted ? 'ACTIVE' : 'REVOKED', null, new Date().toISOString());
-  } catch {}
+  const result = getDb().prepare(`
+    INSERT INTO access_permissions (id, patient_address, provider_address, doctor_address, is_granted, status, tx_hash, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(patient_address, provider_address) DO UPDATE SET
+      doctor_address = excluded.doctor_address, is_granted = excluded.is_granted,
+      status = excluded.status, tx_hash = excluded.tx_hash, updated_at = excluded.updated_at
+    WHERE access_permissions.tx_hash IS NULL OR access_permissions.tx_hash LIKE '0xmock-%'
+  `).run(randomUUID(), p, d, d, granted ? 1 : 0, granted ? 'ACTIVE' : 'REVOKED', txHash, new Date().toISOString());
+  if (!result.changes) throw new Error('Cannot replace verified permission with simulated consent.');
 }
 
 function assertReady() {
@@ -150,22 +142,10 @@ async function hasAccessOnChain(patientAddress, providerAddress) {
   if (isMockMode()) {
     const p = patientAddress.toLowerCase();
     const d = providerAddress.toLowerCase();
-    const key = `${p}:${d}`;
-    if (mockAccess.has(key)) {
-      return mockAccess.get(key) === true;
-    }
-    try {
-      const db = getDb();
-      const row = db.prepare(
-        "SELECT is_granted, status FROM access_permissions WHERE patient_address = ? AND (provider_address = ? OR doctor_address = ?) AND status = 'ACTIVE' AND is_granted = 1 AND (tx_hash IS NULL OR tx_hash LIKE '0xmock-%')"
-      ).get(p, d, d);
-      if (row) {
-        const granted = row.status === 'ACTIVE' && row.is_granted === 1;
-        mockAccess.set(key, granted);
-        return granted;
-      }
-    } catch {}
-    return false;
+    return Boolean(getDb().prepare(`SELECT 1 FROM access_permissions
+      WHERE patient_address = ? AND (provider_address = ? OR doctor_address = ?)
+        AND status = 'ACTIVE' AND is_granted = 1 AND (tx_hash IS NULL OR tx_hash LIKE '0xmock-%')`
+    ).get(p, d, d));
   }
   await checkNetwork();
   const contract = getContract();

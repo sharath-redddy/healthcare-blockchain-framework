@@ -88,7 +88,7 @@ async function run() {
     const preload = simulated ? ['--import', './src/tests/pinataSimulator.mjs'] : [];
     server = spawn(process.execPath, [...preload, 'src/index.js'], {
       cwd: backend, stdio: 'ignore',
-      env: { ...process.env, NODE_ENV: 'development', DB_PATH: dbPath, PORT: String(apiPort),
+      env: { ...process.env, NODE_ENV: 'development', ISOLATED_TEST: '1', DB_PATH: dbPath, PORT: String(apiPort),
         RPC_URL: url, CONTRACT_ADDRESS: contract.target, CHAIN_ID: '31337', PRIVATE_KEY: '',
         MASTER_ENCRYPTION_KEY: key, LEGACY_MASTER_ENCRYPTION_KEY: '', IPFS_PROVIDER: simulated ? 'pinata' : kubo ? 'kubo' : 'mock',
         PINATA_JWT: randomBytes(24).toString('hex'), PINATA_GATEWAY_URL: 'https://fixture.mypinata.cloud',
@@ -99,7 +99,11 @@ async function run() {
     await ready(async () => (await fetch(api + '/api/roles')).ok);
   }
   await start();
-  db = new DatabaseSync(dbPath, { readOnly: true });
+  if (process.env.TEST_DATABASE_URL) {
+    process.env.NODE_ENV = 'test';
+    db = require('../../backend/src/database/db').getDb();
+    assert.equal(db.dialect, 'postgres');
+  } else db = new DatabaseSync(dbPath, { readOnly: true });
   async function register(name, role) {
     const wallet = Wallet.createRandom().connect(rpc);
     await rpc.send('hardhat_setBalance', [wallet.address, toBeHex(parseEther('10'))]);

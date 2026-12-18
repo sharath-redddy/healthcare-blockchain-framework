@@ -11,12 +11,16 @@
     "create-admin": "node src/scripts/createAdmin.js",
     "issue-reset": "node src/scripts/issueReset.js",
     "test:storage": "node --test src/tests/phase4.test.js",
-    "storage:live": "node --env-file-if-exists=.env src/scripts/checkPinata.js"
+    "storage:live": "node --env-file-if-exists=.env src/scripts/checkPinata.js",
+    "test:pg": "node src/tests/runPostgres.js",
+    "db": "node src/scripts/database.js",
+    "test:db": "node --test src/tests/phase5.test.js"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.1",
     "ethers": "^6.13.0",
-    "multiformats": "13.4.1"
+    "multiformats": "13.4.1",
+    "pg": "8.23.1"
   },
   "overrides": {
     "ethers": {

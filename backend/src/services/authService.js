@@ -1,9 +1,10 @@
+const { transaction } = require('../database/migrate');
 // Module 16: Production-Style Authentication & Identity Security Engine
 //
 // Implements:
 // - Argon2id password hashing via @node-rs/argon2
 // - Strict password complexity policy
-// - Hashed SQLite server-side sessions (raw token never stored in database)
+// - Hashed database server-side sessions (raw token never stored in database)
 // - Brute-force protection & temporary account lockout (15-minute backoff after 5 failures)
 // - Controlled admin provisioning (public registration forbidden for HOSPITAL_ADMIN)
 // - Password reset token architecture (cryptographically random, single-use, hashed)
@@ -220,87 +221,92 @@ async function login({ email, password, expectedRole, ipAddress = null, userAgen
     passwordMatches = false;
   }
 
-  // Re-read after asynchronous verification to serialize concurrent attempts and password changes.
-  const current = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
-  if (!current || current.password_hash !== row.password_hash || current.account_status !== 'ACTIVE' ||
-      Date.parse(current.locked_until) > Date.now()) throw genericError;
-  if (!passwordMatches) {
-    const newFailCount = (current.failed_login_attempts || 0) + 1;
-    let lockedUntil = null;
+  // Serialize the recheck and session issuance across API processes. Commit
+  // failed-attempt counters before surfacing a denied login.
+  const outcome = transaction(db, () => {
+    const current = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
+    if (!current || current.password_hash !== row.password_hash || current.account_status !== 'ACTIVE' ||
+        Date.parse(current.locked_until) > Date.now()) return { error: genericError };
+    if (!passwordMatches) {
+      const newFailCount = (current.failed_login_attempts || 0) + 1;
+      let lockedUntil = null;
 
-    if (newFailCount >= LOCKOUT_THRESHOLD) {
-      lockedUntil = new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString();
-      db.prepare('UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?')
-        .run(newFailCount, lockedUntil, row.id);
+      if (newFailCount >= LOCKOUT_THRESHOLD) {
+        lockedUntil = new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString();
+        db.prepare('UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?')
+          .run(newFailCount, lockedUntil, row.id);
 
-      auditService.logEvent({
-        action: AUDIT_ACTIONS.ACCOUNT_LOCKED,
-        actorId: row.id,
-        actorName: row.name,
-        actorRole: row.role,
-        result: AUDIT_RESULTS.DENIED,
-        details: `Account locked for 15 minutes after ${newFailCount} failed login attempts.`,
-      });
+        auditService.logEvent({
+          action: AUDIT_ACTIONS.ACCOUNT_LOCKED,
+          actorId: row.id,
+          actorName: row.name,
+          actorRole: row.role,
+          result: AUDIT_RESULTS.DENIED,
+          details: `Account locked for 15 minutes after ${newFailCount} failed login attempts.`,
+        });
 
-      const lockErr = new Error('Account is temporarily locked due to repeated failed login attempts. Please try again in 15 minutes.');
-      lockErr.statusCode = 423;
-      throw lockErr;
-    } else {
-      db.prepare('UPDATE users SET failed_login_attempts = ? WHERE id = ?').run(newFailCount, row.id);
-      auditService.logEvent({
-        action: AUDIT_ACTIONS.LOGIN_FAILED,
-        actorId: row.id,
-        actorName: row.name,
-        actorRole: row.role,
-        result: AUDIT_RESULTS.FAILED,
-        details: `Failed password verification for user ${row.email} (Attempt ${newFailCount}/${LOCKOUT_THRESHOLD})`,
-      });
-      throw genericError;
+        const lockErr = new Error('Account is temporarily locked due to repeated failed login attempts. Please try again in 15 minutes.');
+        lockErr.statusCode = 423;
+        return { error: lockErr };
+      } else {
+        db.prepare('UPDATE users SET failed_login_attempts = ? WHERE id = ?').run(newFailCount, row.id);
+        auditService.logEvent({
+          action: AUDIT_ACTIONS.LOGIN_FAILED,
+          actorId: row.id,
+          actorName: row.name,
+          actorRole: row.role,
+          result: AUDIT_RESULTS.FAILED,
+          details: `Failed password verification for user ${row.email} (Attempt ${newFailCount}/${LOCKOUT_THRESHOLD})`,
+        });
+        return { error: genericError };
+      }
     }
-  }
 
-  if (expectedRole !== undefined && expectedRole !== row.role) {
-    throw Object.assign(new Error('Please sign in through the appropriate portal.'), { statusCode: 403 });
-  }
+    if (expectedRole !== undefined && expectedRole !== row.role) {
+      throw Object.assign(new Error('Please sign in through the appropriate portal.'), { statusCode: 403 });
+    }
 
-  // Authentication succeeded: reset failure counters and record login timestamp
-  const nowIso = new Date().toISOString();
-  db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?')
-    .run(nowIso, row.id);
+    // Authentication succeeded: reset failure counters and record login timestamp
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?')
+      .run(nowIso, row.id);
 
-  // Generate 256-bit cryptographically secure raw session token
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  const tokenHash = hashToken(rawToken);
-  const sessionId = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    // Generate 256-bit cryptographically secure raw session token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+    const sessionId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
 
-  // Store ONLY the SHA-256 token_hash in SQLite — raw token is NEVER stored in database
-  db.prepare(`
-    INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at, last_activity_at, ip_address, user_agent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(sessionId, row.id, tokenHash, nowIso, expiresAt, nowIso, ipAddress, userAgent);
+    // Store ONLY the SHA-256 token_hash in the database — raw token is NEVER stored in database
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at, last_activity_at, ip_address, user_agent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(sessionId, row.id, tokenHash, nowIso, expiresAt, nowIso, ipAddress, userAgent);
 
-  auditService.logEvent({
-    action: AUDIT_ACTIONS.LOGIN_SUCCESS,
-    actorId: row.id,
-    actorName: row.name,
-    actorRole: row.role,
-    patientId: row.role === ROLES.PATIENT ? row.id : null,
-    result: AUDIT_RESULTS.SUCCESS,
-    details: `User logged in successfully (${row.email})`,
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.LOGIN_SUCCESS,
+      actorId: row.id,
+      actorName: row.name,
+      actorRole: row.role,
+      patientId: row.role === ROLES.PATIENT ? row.id : null,
+      result: AUDIT_RESULTS.SUCCESS,
+      details: `User logged in successfully (${row.email})`,
+    });
+
+    const safeUser = userService.getUserById(row.id).toSafeProfile();
+    return {
+      user: safeUser,
+      token: rawToken, // Provided once to client for HttpOnly cookie / Bearer auth
+      expiresAt,
+    };
   });
-
-  const safeUser = userService.getUserById(row.id).toSafeProfile();
-  return {
-    user: safeUser,
-    token: rawToken, // Provided once to client for HttpOnly cookie / Bearer auth
-    expiresAt,
-  };
+  if (outcome.error) throw outcome.error;
+  return outcome;
 }
 
 /**
  * Validate an active session using the raw session token.
- * Hashes incoming token with SHA-256 to look up active session in SQLite.
+ * Hashes incoming token with SHA-256 to look up active session in the database.
  */
 function validateSession(rawToken) {
   if (!rawToken || typeof rawToken !== 'string') {
@@ -331,18 +337,15 @@ function validateSession(rawToken) {
     return null;
   }
 
-  // Update last activity timestamp
-  try {
-    db.prepare('UPDATE sessions SET last_activity_at = ? WHERE id = ?')
-      .run(new Date().toISOString(), session.session_id);
-  } catch {}
-
+  const touched = db.prepare('UPDATE sessions SET last_activity_at = ? WHERE id = ? AND token_hash = ?')
+    .run(new Date().toISOString(), session.session_id, tokenHash);
+  if (!touched.changes) return null;
   const user = userService.getUserById(session.user_id);
-  return user ? user.toSafeProfile() : null;
+  return user?.accountStatus === 'ACTIVE' ? user.toSafeProfile() : null;
 }
 
 /**
- * Invalidate and revoke an active session from SQLite upon logout
+ * Invalidate and revoke an active session from the database upon logout
  */
 function logout(rawToken) {
   if (!rawToken || typeof rawToken !== 'string') {
@@ -411,24 +414,27 @@ async function bootstrapAdmin({ name, email, password, bootstrapToken }) {
 
   const passwordHash = await hash(password, ARGON2_CONFIG);
 
-  if (hasAdmin()) throw Object.assign(new Error('Admin already exists.'), { statusCode: 403 });
-  const admin = userService.createUser({
-    name: name.trim(),
-    role: ROLES.HOSPITAL_ADMIN,
-    email: normalizedEmail,
-    passwordHash,
+  return transaction(db, () => {
+    if (hasAdmin()) throw Object.assign(new Error('Admin already exists.'), { statusCode: 403 });
+    const admin = userService.createUser({
+      name: name.trim(),
+      role: ROLES.HOSPITAL_ADMIN,
+      email: normalizedEmail,
+      passwordHash,
+    });
+
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.ADMIN_USER_CREATED,
+      actorId: admin.id,
+      actorName: admin.name,
+      actorRole: admin.role,
+      result: AUDIT_RESULTS.SUCCESS,
+      details: `Hospital Admin provisioned via secure bootstrap (${normalizedEmail})`,
+    });
+
+    return admin.toSafeProfile();
   });
 
-  auditService.logEvent({
-    action: AUDIT_ACTIONS.ADMIN_USER_CREATED,
-    actorId: admin.id,
-    actorName: admin.name,
-    actorRole: admin.role,
-    result: AUDIT_RESULTS.SUCCESS,
-    details: `Hospital Admin provisioned via secure bootstrap (${normalizedEmail})`,
-  });
-
-  return admin.toSafeProfile();
 }
 
 /**
@@ -451,27 +457,28 @@ async function requestPasswordReset(email, deliver) {
   const tokenHash = hashToken(rawResetToken);
   const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString();
 
-  db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
+  transaction(db, () => {
+    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
 
-  db.prepare(`
-    INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, used, created_at)
-    VALUES (?, ?, ?, ?, 0, ?)
-  `).run(crypto.randomUUID(), user.id, tokenHash, expiresAt, new Date().toISOString());
+    db.prepare(`
+      INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, used, created_at)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `).run(crypto.randomUUID(), user.id, tokenHash, expiresAt, new Date().toISOString());
 
-  auditService.logEvent({
-    action: AUDIT_ACTIONS.PASSWORD_RESET_REQUESTED,
-    actorId: user.id,
-    actorName: user.name,
-    actorRole: user.role,
-    result: AUDIT_RESULTS.SUCCESS,
-    details: `Password reset requested for ${normalized}`,
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.PASSWORD_RESET_REQUESTED,
+      actorId: user.id,
+      actorName: user.name,
+      actorRole: user.role,
+      result: AUDIT_RESULTS.SUCCESS,
+      details: `Password reset requested for ${normalized}`,
+    });
   });
-
   await deliver(rawResetToken);
   return response;
 }
 
-// Run only synchronous operations while holding the SQLite write lock.
+// Run only synchronous operations while holding the write lock.
 function replacePassword(db, user, passwordHash, resetId) {
   db.exec('BEGIN IMMEDIATE');
   try {

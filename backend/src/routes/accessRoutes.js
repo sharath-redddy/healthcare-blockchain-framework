@@ -16,7 +16,7 @@ const operations = require('../services/blockchain/operations');
 const blockchainService = require('../services/blockchain/blockchainService');
 const { auditService, AUDIT_ACTIONS, AUDIT_RESULTS } = require('../services/auditService');
 const { getDb } = require('../database/db');
-const crypto = require('crypto');
+const { transaction } = require('../database/migrate');
 
 function resolvePatient(patientId) {
   const patient = userService.getUserById(patientId);
@@ -73,40 +73,21 @@ async function grantAccess({ patientId, providerId }) {
     return { statusCode: 409, body: { error: 'Use a separate demo database for mock permissions.' } };
   }
   try {
-    const { txHash } = await blockchainService.grantAccessOnChain(
-      provider.walletAddress,
-      patient.walletAddress
-    );
-
-    // Sync to SQLite access_permissions table
-    try {
-      const db = getDb();
-      const p = patient.walletAddress.toLowerCase();
-      const d = provider.walletAddress.toLowerCase();
-      const stmt = db.prepare(`
-        INSERT INTO access_permissions (id, patient_address, provider_address, doctor_address, is_granted, status, tx_hash, updated_at)
-        VALUES (?, ?, ?, ?, 1, 'ACTIVE', ?, ?)
-        ON CONFLICT(patient_address, provider_address) DO UPDATE SET
-          doctor_address = excluded.doctor_address,
-          is_granted = 1,
-          status = 'ACTIVE',
-          tx_hash = excluded.tx_hash,
-          updated_at = excluded.updated_at
-      `);
-      stmt.run(crypto.randomUUID(), p, d, d, txHash || null, new Date().toISOString());
-    } catch {}
-
-    auditService.logEvent({
-      action: AUDIT_ACTIONS.ACCESS_GRANTED,
-      actorId: patient.id,
-      actorName: patient.name,
-      actorRole: patient.role,
-      patientId: patient.id,
-      result: AUDIT_RESULTS.SUCCESS,
-      txHash,
-      details: `Granted access to ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
+    const { txHash } = await blockchainService.grantAccessOnChain(provider.walletAddress);
+    return transaction(getDb(), () => {
+      blockchainService.setMockAccess(patient.walletAddress, provider.walletAddress, true, txHash);
+      auditService.logEvent({
+        action: AUDIT_ACTIONS.ACCESS_GRANTED,
+        actorId: patient.id,
+        actorName: patient.name,
+        actorRole: patient.role,
+        patientId: patient.id,
+        result: AUDIT_RESULTS.SUCCESS,
+        txHash,
+        details: `Granted access to ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
+      });
+      return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: true, txHash } };
     });
-    return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: true, txHash } };
   } catch (err) {
     // Blockchain unavailable/unconfigured — a clear 503, never a fake success.
     auditService.logEvent({
@@ -139,35 +120,21 @@ async function revokeAccess({ patientId, providerId }) {
     return { statusCode: 409, body: { error: 'Use a separate demo database for mock permissions.' } };
   }
   try {
-    const { txHash } = await blockchainService.revokeAccessOnChain(
-      provider.walletAddress,
-      patient.walletAddress
-    );
-
-    // Sync to SQLite access_permissions table
-    try {
-      const db = getDb();
-      const p = patient.walletAddress.toLowerCase();
-      const d = provider.walletAddress.toLowerCase();
-      const stmt = db.prepare(`
-        UPDATE access_permissions
-        SET is_granted = 0, status = 'REVOKED', tx_hash = ?, updated_at = ?
-        WHERE lower(patient_address) = ? AND (lower(provider_address) = ? OR lower(doctor_address) = ?)
-      `);
-      stmt.run(txHash || null, new Date().toISOString(), p, d, d);
-    } catch {}
-
-    auditService.logEvent({
-      action: AUDIT_ACTIONS.ACCESS_REVOKED,
-      actorId: patient.id,
-      actorName: patient.name,
-      actorRole: patient.role,
-      patientId: patient.id,
-      result: AUDIT_RESULTS.SUCCESS,
-      txHash,
-      details: `Revoked access from ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
+    const { txHash } = await blockchainService.revokeAccessOnChain(provider.walletAddress);
+    return transaction(getDb(), () => {
+      blockchainService.setMockAccess(patient.walletAddress, provider.walletAddress, false, txHash);
+      auditService.logEvent({
+        action: AUDIT_ACTIONS.ACCESS_REVOKED,
+        actorId: patient.id,
+        actorName: patient.name,
+        actorRole: patient.role,
+        patientId: patient.id,
+        result: AUDIT_RESULTS.SUCCESS,
+        txHash,
+        details: `Revoked access from ${provider.role.toLowerCase()} ${provider.name} (${provider.id})`,
+      });
+      return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: false, txHash } };
     });
-    return { statusCode: 200, body: { mode: 'mock', patientId, providerId, accessGranted: false, txHash } };
   } catch (err) {
     auditService.logEvent({
       action: AUDIT_ACTIONS.ACCESS_REVOKED,

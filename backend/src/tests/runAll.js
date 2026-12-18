@@ -69,4 +69,5 @@ function runSuite(index) {
   });
 }
 
-runSuite(0);
+if (require.main === module) runSuite(0);
+module.exports = { testFiles };

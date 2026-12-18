@@ -1,3 +1,4 @@
+const { transaction } = require('../database/migrate');
 // Module 4 / 5 / 6 / 12: Medical Record Upload + AES-256 Encryption + IPFS + Retrieval/Decryption
 //
 // Full pipeline:
@@ -71,34 +72,22 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
   const mock = blockchainService.isMockMode() && patient.walletAddress
     ? await blockchainService.addRecordOnChain(cid, patient.walletAddress) : null;
   const txHash = mock?.txHash || null;
-  const record = recordService.createRecord({ ...metadata, txHash, onChainRecordId: mock?.recordId });
+  return transaction(getDb(), () => {
+    const record = recordService.createRecord({ ...metadata, txHash, onChainRecordId: mock?.recordId });
 
-  auditService.logEvent({
-    action: AUDIT_ACTIONS.RECORD_CREATED,
-    actorId: patient.id,
-    actorName: patient.name,
-    actorRole: patient.role,
-    patientId: patient.id,
-    recordId: record.id,
-    result: AUDIT_RESULTS.SUCCESS,
-    details: `Medical record created (${record.originalFilename}, ${record.mimeType})`,
-  });
-
-  auditService.logEvent({
-    action: AUDIT_ACTIONS.RECORD_UPLOADED,
-    actorId: patient.id,
-    actorName: patient.name,
-    actorRole: patient.role,
-    patientId: patient.id,
-    recordId: record.id,
-    result: AUDIT_RESULTS.SUCCESS,
-    txHash,
-    details: `Encrypted payload stored in ${mode} IPFS (CID: ${cid})`,
-  });
-
-  if (txHash) {
     auditService.logEvent({
-      action: AUDIT_ACTIONS.RECORD_REGISTERED,
+      action: AUDIT_ACTIONS.RECORD_CREATED,
+      actorId: patient.id,
+      actorName: patient.name,
+      actorRole: patient.role,
+      patientId: patient.id,
+      recordId: record.id,
+      result: AUDIT_RESULTS.SUCCESS,
+      details: `Medical record created (${record.originalFilename}, ${record.mimeType})`,
+    });
+
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.RECORD_UPLOADED,
       actorId: patient.id,
       actorName: patient.name,
       actorRole: patient.role,
@@ -106,11 +95,25 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
       recordId: record.id,
       result: AUDIT_RESULTS.SUCCESS,
       txHash,
-      details: `Mock record registration (tx: ${txHash})`,
+      details: `Encrypted payload stored in ${mode} IPFS (CID: ${cid})`,
     });
-  }
 
-  return { statusCode: 201, body: { mode: operations.mode(), record: record.toPublicMetadata() } };
+    if (txHash) {
+      auditService.logEvent({
+        action: AUDIT_ACTIONS.RECORD_REGISTERED,
+        actorId: patient.id,
+        actorName: patient.name,
+        actorRole: patient.role,
+        patientId: patient.id,
+        recordId: record.id,
+        result: AUDIT_RESULTS.SUCCESS,
+        txHash,
+        details: `Mock record registration (tx: ${txHash})`,
+      });
+    }
+
+    return { statusCode: 201, body: { mode: operations.mode(), record: record.toPublicMetadata() } };
+  });
 }
 
 function listRecordsByPatient(patientId) {

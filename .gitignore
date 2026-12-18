@@ -49,3 +49,11 @@ Thumbs.db
 # ===== Misc =====
 *.pem
 *.key
+
+# Private database archives and local PostgreSQL credential files
+*.dump
+*.sqlite-journal
+*.pgpass
+.pgpass
+*.pgbackup
+health-backup-*/

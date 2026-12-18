@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'health-restart-'));
 const testDbPath = path.join(dir, 'fixture.sqlite');
 const env = {
-  ...process.env, DB_PATH: testDbPath, NODE_ENV: 'development',
+  ...process.env, DB_PATH: testDbPath, NODE_ENV: 'development', ISOLATED_TEST: '1',
   MASTER_ENCRYPTION_KEY: require('node:crypto').randomBytes(32).toString('hex'),
   LEGACY_MASTER_ENCRYPTION_KEY: '',
 };
@@ -54,9 +54,18 @@ try {
   const ids = JSON.parse(out1.trim());
   console.log('Process 1 successfully registered:', ids);
 
-  assert(fs.existsSync(testDbPath), `Database file not found at ${testDbPath}`);
-  const stat = fs.statSync(testDbPath);
-  console.log(`Database file size on disk: ${stat.size} bytes`);
+  if (process.env.TEST_DATABASE_URL) {
+    const check = run(`
+      const db = require('../database/db').getDb();
+      require('node:assert/strict').equal(db.dialect, 'postgres');
+      console.log(db.prepare('SELECT count(*) n FROM records').get().n);
+    `);
+    assert.strictEqual(Number(check), 1);
+  } else {
+    assert(fs.existsSync(testDbPath), `Database file not found at ${testDbPath}`);
+    const stat = fs.statSync(testDbPath);
+    console.log(`Database file size on disk: ${stat.size} bytes`);
+  }
 
   // Phase 2: Completely independent Process 2 simulates backend restart
   const out2 = run(`
