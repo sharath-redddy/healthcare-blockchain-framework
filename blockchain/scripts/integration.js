@@ -13,6 +13,12 @@ const artifact = require('../artifacts/contracts/HealthcareRecords.sol/Healthcar
 
 const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'local-health-'));
 const dbPath = path.join(directory, 'test.sqlite');
+const simulated = process.argv.includes('--simulate-pinata');
+const fault = value => fs.writeFileSync(path.join(directory, 'fault'), value);
+if (simulated) {
+  console.log('SIMULATED Pinata API. No live Pinata calls.');
+  fault('');
+}
 const kubo = process.env.INTEGRATION_KUBO === 'true';
 const key = randomBytes(32).toString('hex');
 const root = path.resolve(__dirname, '..');
@@ -56,6 +62,7 @@ async function request(actor, route, body, status = 200) {
 }
 
 async function run() {
+  assert.ok(!(simulated && kubo));
   const rpcPort = await port();
   const url = 'http://127.0.0.1:' + rpcPort;
   // Do not echo the development node's built-in test keys.
@@ -78,11 +85,14 @@ async function run() {
   api = 'http://127.0.0.1:' + apiPort;
   async function start(overrides = {}) {
     await stop(server);
-    server = spawn(process.execPath, ['src/index.js'], {
+    const preload = simulated ? ['--import', './src/tests/pinataSimulator.mjs'] : [];
+    server = spawn(process.execPath, [...preload, 'src/index.js'], {
       cwd: backend, stdio: 'ignore',
       env: { ...process.env, NODE_ENV: 'development', DB_PATH: dbPath, PORT: String(apiPort),
         RPC_URL: url, CONTRACT_ADDRESS: contract.target, CHAIN_ID: '31337', PRIVATE_KEY: '',
-        MASTER_ENCRYPTION_KEY: key, LEGACY_MASTER_ENCRYPTION_KEY: '', IPFS_PROVIDER: kubo ? 'kubo' : 'mock',
+        MASTER_ENCRYPTION_KEY: key, LEGACY_MASTER_ENCRYPTION_KEY: '', IPFS_PROVIDER: simulated ? 'pinata' : kubo ? 'kubo' : 'mock',
+        PINATA_JWT: randomBytes(24).toString('hex'), PINATA_GATEWAY_URL: 'https://fixture.mypinata.cloud',
+        SIMULATION_DIRECTORY: directory, PINATA_FREE_PLAN_CONFIRMED: simulated ? 'true' : 'false',
         KUBO_API_URL: 'http://127.0.0.1:5001', KUBO_GATEWAY_URL: 'http://127.0.0.1:8080',
         ENABLE_MOCK_BLOCKCHAIN: 'false', ...overrides },
     });
@@ -163,7 +173,13 @@ async function run() {
     const onChain = await contract.getRecord(record.onChainRecordId);
     assert.equal(onChain.patient, actor.wallet.address);
     assert.equal(onChain.cid, record.cid);
-    assert.equal(record.cid.startsWith('mock-'), !kubo);
+    assert.equal(record.cid.startsWith('mock-'), !kubo && !simulated);
+    if (simulated) {
+      assert.equal(record.ipfsMode, 'pinata');
+      const bytes = fs.readFileSync(path.join(directory, record.cid));
+      assert.ok(!bytes.includes('synthetic') && !bytes.includes('fixture.txt'));
+      assert.equal(db.prepare('SELECT confirmed FROM storage_uploads WHERE cid=?').get(record.cid).confirmed, 1);
+    }
     if (kubo) {
       const raw = await fetch('http://127.0.0.1:5001/api/v0/cat?arg=' + encodeURIComponent(record.cid), { method: 'POST' });
       assert.ok(raw.ok);
@@ -261,6 +277,37 @@ async function run() {
   await start();
   await matrix(true);
   pass('simulation cannot overwrite real consent or authorize real records');
+  if (simulated) {
+    const reads = () => fs.statSync(path.join(directory, 'reads')).size;
+    const before = reads();
+    await read(x, recA, 403);
+    await read(x, recB, 403);
+    assert.equal(reads(), before);
+    pass('revoked and unauthorized access denied before gateway contact');
+    fault('tamper');
+    await read(y, recB, 500);
+    await read(b, recB, 500);
+    fault('missing');
+    await read(y, recB, 404);
+    fault('');
+    await start({ IPFS_PROVIDER: 'mock' });
+    await matrix(true);
+    pass('GCM tamper rejection, missing pin and old provider reads after restart');
+    await start();
+    fault('outage');
+    const form = new FormData();
+    form.append('file', new Blob(['synthetic outage'], { type: 'text/plain' }), 'fixture.txt');
+    const error = await request(a, 'records/upload', form, 503);
+    assert.doesNotMatch(JSON.stringify(error), /secret upstream/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM records').get().n, 2);
+    assert.equal((await request(a, 'chain/operations')).pending.length, 0);
+    fault('');
+    const { operation } = await request(a, 'records/upload', form, 202);
+    await request(a, opPath(operation), { cancel: true });
+    assert.equal(db.prepare('SELECT confirmed FROM storage_uploads WHERE cid=?').get(operation.target).confirmed, 0);
+    await matrix(true);
+    pass('outage cannot publish records, cancelled pins tracked, confirmed records preserved');
+  }
 }
 run().catch(error => {
   console.error(error.shortMessage || error.message, error.stack?.split('\n').filter(line => line.includes('integration.js')));

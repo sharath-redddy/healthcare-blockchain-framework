@@ -17,10 +17,12 @@ function App() {
   const [connectedWallet, setConnectedWallet] = useState(null);
   const [activeSubTab, setActiveSubTab] = useState(null); // Managed sub-tab for dashboard navigation
 
+  const [storage, setStorage] = useState('');
   const [chainMode, setChainMode] = useState('');
   useEffect(() => {
     let active = true;
-    if (currentUser) networkInfo().then(({ mode }) => {
+    if (currentUser) networkInfo().then(({ mode, storage }) => {
+      if (active) setStorage(storage);
       if (active) setChainMode(mode);
     }).catch(() => { if (active) setChainMode('unavailable'); });
     return () => { active = false; };
@@ -298,6 +300,7 @@ function App() {
             </span>
             <span className="auth-banner-session">
               {{ mock: 'Mock blockchain demo', offline: 'Blockchain offline', hardhat: 'Local Hardhat', unavailable: 'Blockchain unavailable' }[chainMode]}
+              {{ mock: ' · Mock IPFS', pinata: ' · Pinata IPFS', kubo: ' · Kubo IPFS' }[storage]}
               {chainMode === 'hardhat' && currentUser.walletAddress && (
                 <button className="btn btn-secondary btn-sm" onClick={registerWallet}>Verify wallet role</button>
               )}

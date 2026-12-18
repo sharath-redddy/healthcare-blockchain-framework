@@ -10,7 +10,7 @@ React.js (Vite) + MetaMask. User interface for Patients, Doctors, and Hospital/A
 
 ### 2. Application / Backend Layer — `backend/`
 Node.js. Mediates between frontend and blockchain/IPFS; hosts encryption logic and API endpoints.
-**Status:** Zero-dependency core routing via Node.js built-in `http` module. Complete REST API for roles, users, wallet linking, medical record upload, AES-256 envelope encryption, IPFS storage (Kubo or mock), patient-signed blockchain access control, RSA-OAEP asymmetric key exchange, authorized provider retrieval & decryption, audit trail logging, and production HTTP security headers.
+**Status:** Zero-dependency core routing via Node.js built-in `http` module. Complete REST API for roles, users, wallet linking, medical record upload, AES-256 envelope encryption, IPFS storage (Pinata, Kubo or mock), patient-signed blockchain access control, RSA-OAEP asymmetric key exchange, authorized provider retrieval & decryption, audit trail logging, and production HTTP security headers.
 
 ### 3. Blockchain Layer — `blockchain/`
 Solidity smart contracts deployed to an Ethereum Layer-2 network (Polygon or Arbitrum). Handles:
@@ -22,7 +22,7 @@ Solidity smart contracts deployed to an Ethereum Layer-2 network (Polygon or Arb
 
 ### 4. Storage Layer — IPFS
 Off-chain storage for **AES-256 encrypted** medical files. Only the resulting CID is referenced on-chain.
-**Status:** Implemented (Module 6) with two modes — real Pinata pinning API (used when `PINATA_JWT` or `PINATA_API_KEY`+`PINATA_API_SECRET` is configured) and a local mock storage fallback (`backend/storage/mock-ipfs/`). Every record carries `isMockIpfs` so the two are never conflated. Plaintext is never written to disk or sent unencrypted to IPFS.
+The [storage service](encrypted-storage.md) validates provider configuration, records a non-identifying upload reference in SQLite and sends encrypted bytes to Kubo, local mock storage or Pinata v3. Remote uploads require a validated CID and byte-for-byte read-back. Each record keeps its original provider. Production rejects mock writes and missing provider settings.
 
 ### 5. Security Layer
 - **AES-256-GCM** — authenticated symmetric encryption for medical documents. Random 32-byte key per file.
@@ -63,7 +63,7 @@ Patient (via Patient Interface)
   → Backend Upload Endpoint (validates patient/role/filetype/size)
   → AES-256-GCM Encryption (random per-file key, wrapped under master key)
   → Encrypted File
-  → IPFS (Pinata) or local mock storage — automatic based on env config
+  → Configured storage provider and CID verification
   → CID / File Reference
   → Record Metadata (stored in-memory; returned to Patient Interface)
 ```
@@ -94,7 +94,7 @@ Doctor / Hospital
   → Filtered list of authorized patient records returned
   → Doctor requests decrypted record (/api/records/:id/decrypt?requesterId=...)
   → Smart Contract Permission Verified on-chain
-  → Encrypted File retrieved from IPFS (Pinata / Local Storage)
+  → Encrypted File retrieved from IPFS (Pinata / Kubo / Local Mock)
   → AES File Key unwrapped via Master Key
   → File Key re-wrapped with Doctor's RSA-2048 Public Key via RSA-OAEP
   → Key unwrapped with Doctor's Private Key

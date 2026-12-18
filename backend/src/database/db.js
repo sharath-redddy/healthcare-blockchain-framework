@@ -292,6 +292,17 @@ function getDb() {
 
   // A durable intent is separate from published records and permissions.
   db.exec(`
+    CREATE TABLE IF NOT EXISTS storage_uploads (
+      id TEXT PRIMARY KEY, provider TEXT NOT NULL, cid TEXT,
+      started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      confirmed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS uploads_by_cid ON storage_uploads(cid);
+    CREATE TRIGGER IF NOT EXISTS confirm_storage_upload AFTER INSERT ON records
+      BEGIN
+        UPDATE storage_uploads SET confirmed=1 WHERE cid=NEW.cid;
+      END;
+
     CREATE TABLE IF NOT EXISTS chain_operations (
       id TEXT PRIMARY KEY,
       patient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

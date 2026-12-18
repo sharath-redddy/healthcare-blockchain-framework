@@ -24,6 +24,7 @@ const { createServer } = require('./server');
 const PORT = process.env.PORT || 4000;
 
 require('./services/crypto/keyManager').verifyStoredKeys();
+require('./services/ipfs/ipfsService').checkConfig();
 const server = createServer();
 require('./services/blockchain/operations').recover().catch(() => {
   console.warn('Chain recovery deferred. Recheck pending operations in the patient portal.');

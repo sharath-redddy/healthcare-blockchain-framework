@@ -23,6 +23,7 @@ const { parseMultipart } = require('./utils/multipart');
 const { MAX_UPLOAD_SIZE_BYTES, MULTIPART_BODY_OVERHEAD_BYTES } = require('./constants/fileValidation');
 const { ROLES } = require('./constants/roles');
 
+const storage = require('./services/ipfs/ipfsService');
 const operations = require('./services/blockchain/operations');
 const { createGuard } = require('./middleware/httpSecurity');
 const { getRecordById } = require('./services/recordService');
@@ -167,7 +168,7 @@ function createServer({ deliverReset } = {}) {
       }
 
       if (req.method === 'GET' && pathname === '/api/chain') {
-        return sendJson(res, { statusCode: 200, body: { ...operations.config(), role: req.user.role } });
+        return sendJson(res, { statusCode: 200, body: { ...operations.config(), storage: storage.getMode(), role: req.user.role } });
       }
       if (pathname === '/api/chain/operations' || pathname.startsWith('/api/chain/operations/')) {
         if (req.user.role !== ROLES.PATIENT) {
@@ -427,6 +428,9 @@ function createServer({ deliverReset } = {}) {
 
       return sendJson(res, { statusCode: 404, body: { error: 'Not found' } }, req);
     } catch (err) {
+      if (err instanceof storage.StorageError) {
+        return sendJson(res, { statusCode: err.statusCode, body: { error: err.message } });
+      }
       if (err.statusCode === 413) return sendJson(res, { statusCode: 413, body: { error: 'Body too large.' } });
       return sendJson(res, { statusCode: 400, body: { error: 'Invalid request.' } });
     }

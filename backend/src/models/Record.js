@@ -18,7 +18,7 @@ class MedicalRecord {
     mimeType,
     sizeBytes,
     cid,
-    ipfsMode, // 'kubo' | 'mock'
+    ipfsMode, // 'kubo' | 'mock' | 'pinata'
     wrappedFileKey,
     txHash,
     onChainRecordId,
@@ -54,6 +54,7 @@ class MedicalRecord {
       mimeType: this.mimeType,
       sizeBytes: this.sizeBytes,
       cid: this.cid,
+      ipfsMode: this.ipfsMode,
       isMockIpfs: this.ipfsMode === 'mock',
       txHash: this.txHash,
       onChainRecordId: this.onChainRecordId,

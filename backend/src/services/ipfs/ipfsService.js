@@ -1,264 +1,181 @@
-// Module 6: IPFS Integration (Local Kubo IPFS Adapter)
-//
-// This module ONLY ever receives already-encrypted bytes from the
-// upload pipeline (see routes/recordRoutes.js) — it has no knowledge of
-// plaintext file content, by construction.
-//
-// Two modes:
-//   "kubo" — default mode. Uses local Kubo IPFS daemon's HTTP RPC API
-//   (http://127.0.0.1:5001/api/v0/add and /api/v0/cat).
-//   - Self-hosted, local, and zero cloud dependency.
-//   - Upload uses a 30-second AbortController timeout.
-//   - Retrieval uses a 15-second AbortController timeout.
-//   - Returned CIDs are validated (CIDv0: Qm... or CIDv1: bafy...).
-//   - If the daemon is unreachable, returns an explicit 503 error.
-//     NEVER silently falls back to mock storage.
-//
-//   "mock" — used ONLY for automated test suites when IPFS_PROVIDER=mock.
-//   Makes NO network call. Stores encrypted buffers in a local folder
-//   with "mock-" prefixed hash.
+// Only the record service supplies medical data, after AES-GCM encryption.
+// Read using the provider persisted on each record, independently of new writes.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { MAX_UPLOAD_SIZE_BYTES } = require('../../constants/fileValidation');
+const { isValidCid } = require('./cid.mjs');
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const mockDir = path.join(__dirname, '../../../storage/mock-ipfs');
+const maxBytes = Math.max(MAX_UPLOAD_SIZE_BYTES, 5 * 1024 * 1024) + 28;
+const prefix = '{"encryptedV1":"';
+const uploadUrl = 'https://uploads.pinata.cloud/v3/files';
 
-const MOCK_STORAGE_DIR = path.join(__dirname, '../../../storage/mock-ipfs');
+class StorageError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+const invalid = () => new StorageError(502, 'Invalid encrypted storage response.');
+const configError = () => new StorageError(503, 'Encrypted storage configuration unavailable.');
 
-// Timeout constants
-const KUBO_UPLOAD_TIMEOUT_MS = 30_000;   // 30 seconds for upload
-const KUBO_RETRIEVE_TIMEOUT_MS = 15_000; // 15 seconds for retrieval
-
-/**
- * Validates an IPFS CID string.
- * Accepts CIDv0 (Qm... 46 base58 chars) and CIDv1 (bafy... base32 encoded).
- */
-function isValidCid(cid) {
-  if (!cid || typeof cid !== 'string') return false;
-  // CIDv0: starts with 'Qm' and is 46 base58 characters
-  if (/^Qm[1-9A-HJ-NP-Za-km-z]{44}$/.test(cid)) return true;
-  // CIDv1: starts with 'ba' and is at least 59 base32 chars (bafy...)
-  if (/^ba[a-z2-7]{57,}$/.test(cid)) return true;
-  // CIDv1 base58: starts with 'z' (multibase prefix)
-  if (/^z[1-9A-HJ-NP-Za-km-z]{46,}$/.test(cid)) return true;
-  return false;
+function getMode() {
+  const mode = process.env.IPFS_PROVIDER?.trim().toLowerCase();
+  const hosted = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  if (!mode && !hosted && process.env.IPFS_PROVIDER === undefined) return 'mock';
+  if (!['mock', 'kubo', 'pinata'].includes(mode) || (hosted && mode === 'mock')) throw configError();
+  return mode;
 }
 
-/**
- * Returns the configured Kubo RPC API URL (e.g., http://127.0.0.1:5001).
- */
 function getKuboApiUrl() {
   return (process.env.KUBO_API_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
 }
 
-/**
- * Returns the configured Kubo Gateway URL (e.g., http://127.0.0.1:8080).
- */
 function getKuboGatewayUrl() {
   return (process.env.KUBO_GATEWAY_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 }
 
-/**
- * Determines the active IPFS provider mode.
- *
- * Priority:
- * 1. IPFS_PROVIDER=mock  → explicit mock mode
- * 2. IPFS_PROVIDER=kubo  → explicit kubo mode
- * 3. (default)           → 'kubo'
- *
- * Returns: 'kubo' | 'mock'
- */
-function getMode() {
-  const explicit = (process.env.IPFS_PROVIDER || '').toLowerCase().trim();
-  if (explicit === 'kubo') return 'kubo';
-  if (explicit === 'mock') return 'mock';
-  return 'mock';
+function gateway() {
+  const url = process.env.PINATA_GATEWAY_URL || '';
+  if (!/^https:\/\/(?:[a-z0-9-]+\.mypinata\.cloud|gateway\.pinata\.cloud)(?:\/ipfs)?\/?$/i.test(url)) throw configError();
+  return url.replace(/(?:\/ipfs)?\/?$/i, '') + '/ipfs/';
 }
 
-// ---------------------------------------------------------------------
-// Local Kubo IPFS Path (HTTP RPC API: POST /api/v0/add, /api/v0/cat)
-// ---------------------------------------------------------------------
-
-async function uploadToKubo(encryptedBuffer, filename) {
-  const apiUrl = getKuboApiUrl();
-  const url = `${apiUrl}/api/v0/add?pin=true`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), KUBO_UPLOAD_TIMEOUT_MS);
-
-  try {
-    const form = new FormData();
-    form.append('file', new Blob([encryptedBuffer]), `${filename || 'record'}.enc`);
-
-    const res = await fetch(url, {
-      method: 'POST',
-      body: form,
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Kubo upload failed (HTTP ${res.status}): ${errText || 'Unknown error'}`);
-    }
-
-    const data = await res.json();
-    const cid = data.Hash;
-
-    if (!isValidCid(cid)) {
-      throw new Error(
-        `Kubo returned an unexpected CID format: "${cid}". ` +
-          'Expected a valid CIDv0 (Qm...) or CIDv1 (bafy...) string.'
-      );
-    }
-
-    return cid;
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error(
-        `Kubo upload timed out after ${KUBO_UPLOAD_TIMEOUT_MS / 1000}s. ` +
-          `Check your connection to ${apiUrl}.`
-      );
-    }
-    if (err.code === 'ECONNREFUSED' || err.message?.includes('fetch failed') || err.message?.includes('ECONNREFUSED')) {
-      const customErr = new Error(
-        `Local Kubo IPFS node is unreachable at ${apiUrl}. Please ensure 'ipfs daemon' is running.`
-      );
-      customErr.statusCode = 503;
-      throw customErr;
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-async function retrieveFromKubo(cid) {
-  if (!isValidCid(cid)) {
-    throw new Error(
-      `Cannot retrieve from Kubo: "${cid}" is not a valid IPFS CID. ` +
-        'Expected CIDv0 (Qm...) or CIDv1 (bafy...) format.'
-    );
-  }
-
-  const apiUrl = getKuboApiUrl();
-  const catUrl = `${apiUrl}/api/v0/cat?arg=${encodeURIComponent(cid)}`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), KUBO_RETRIEVE_TIMEOUT_MS);
-
-  try {
-    // Primary: retrieve through Kubo RPC /api/v0/cat
-    const res = await fetch(catUrl, {
-      method: 'POST',
-      signal: controller.signal,
-    });
-
-    if (res.ok) {
-      const arrayBuffer = await res.arrayBuffer();
-      return Buffer.from(arrayBuffer);
-    }
-
-    // Secondary fallback: retrieve through local Kubo gateway
-    const gatewayUrl = `${getKuboGatewayUrl()}/ipfs/${encodeURIComponent(cid)}`;
-    const gwRes = await fetch(gatewayUrl, { signal: controller.signal });
-    if (gwRes.ok) {
-      const arrayBuffer = await gwRes.arrayBuffer();
-      return Buffer.from(arrayBuffer);
-    }
-
-    throw new Error(
-      `Failed to retrieve CID "${cid}" from Kubo RPC (HTTP ${res.status}) and Gateway (HTTP ${gwRes.status}).`
-    );
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error(
-        `Kubo retrieval timed out after ${KUBO_RETRIEVE_TIMEOUT_MS / 1000}s for CID "${cid}".`
-      );
-    }
-    if (err.code === 'ECONNREFUSED' || err.message?.includes('fetch failed') || err.message?.includes('ECONNREFUSED')) {
-      const customErr = new Error(
-        `Local Kubo IPFS node is unreachable at ${apiUrl}. Please ensure 'ipfs daemon' is running.`
-      );
-      customErr.statusCode = 503;
-      throw customErr;
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-// ---------------------------------------------------------------------
-// Mock path (local fallback, used ONLY when IPFS_PROVIDER=mock)
-// ---------------------------------------------------------------------
-
-function ensureMockDir() {
-  if (!fs.existsSync(MOCK_STORAGE_DIR)) {
-    fs.mkdirSync(MOCK_STORAGE_DIR, { recursive: true });
-  }
-}
-
-function mockCidFor(buffer) {
-  const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-  return `mock-${hash}`;
-}
-
-function uploadToMock(encryptedBuffer) {
-  ensureMockDir();
-  const cid = mockCidFor(encryptedBuffer);
-  const filePath = path.join(MOCK_STORAGE_DIR, `${cid}.bin`);
-  fs.writeFileSync(filePath, encryptedBuffer);
-  return cid;
-}
-
-function retrieveFromMock(cid) {
-  if (!cid || typeof cid !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(cid)) {
-    throw new Error(`Invalid or unsafe CID format: "${cid}".`);
-  }
-  const filePath = path.join(MOCK_STORAGE_DIR, `${cid}.bin`);
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`No mock-IPFS entry found for CID "${cid}".`);
-  }
-  return fs.readFileSync(filePath);
-}
-
-// ---------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------
-
-/**
- * Uploads an already-encrypted buffer. Returns { cid, mode } where mode
- * is 'kubo' or 'mock'. Never accepts or inspects plaintext.
- */
-async function uploadEncryptedFile(encryptedBuffer, filename) {
+function checkConfig() {
   const mode = getMode();
+  if (mode === 'pinata') {
+    gateway();
+    if (process.env.PINATA_FREE_PLAN_CONFIRMED !== 'true' || !process.env.PINATA_JWT?.trim()) throw configError();
+  }
+  return mode;
+}
 
-  if (mode === 'kubo') {
-    const cid = await uploadToKubo(encryptedBuffer, filename);
+async function readLimited(response, limit) {
+  const chunks = [];
+  let length = 0;
+  if (!response.body) throw invalid();
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    if (length > limit) throw invalid();
+    chunks.push(chunk);
+  }
+  if (!length) throw invalid();
+  return Buffer.concat(chunks);
+}
+
+// Do not repeat a POST that might have succeeded remotely. Retry only
+// idempotent reads. Never include response bodies, credentials or URLs in errors.
+async function request(url, options, limit, upload = false, verifying = false) {
+  const attempts = upload ? 1 : 3;
+  for (let n = 0; n < attempts; n++) {
+    try {
+      const response = await fetch(url, {
+        ...options, redirect: 'error', signal: AbortSignal.timeout(upload ? 30000 : 10000),
+      });
+      if (response.ok) return await readLimited(response, limit);
+      await response.body?.cancel();
+      const status = response.status;
+      if ([401, 403].includes(status)) throw new StorageError(503, 'Storage authorization failed.');
+      if ([402, 413, 429, 507].includes(status)) throw new StorageError(503, 'Storage limit reached.');
+      if (status === 404 && (!verifying || n === attempts - 1)) {
+        throw new StorageError(verifying ? 502 : 404, 'Encrypted object unavailable.');
+      }
+      if (status < 500 && status !== 408 && status !== 404) throw invalid();
+    } catch (err) {
+      if (err instanceof StorageError) throw err;
+      if (n === attempts - 1) {
+        if (['TimeoutError', 'AbortError'].includes(err.name)) throw new StorageError(504, 'Storage request timed out.');
+        throw new StorageError(503, url.startsWith(getKuboApiUrl()) ?
+          'Local Kubo IPFS node is unreachable.' : 'Encrypted storage unavailable.');
+      }
+    }
+    if (n + 1 < attempts) await delay(250 * 2 ** n);
+  }
+  throw new StorageError(503, 'Encrypted storage unavailable.');
+}
+
+function decodePinata(bytes) {
+  // Older pins are raw IV + GCM tag + ciphertext.
+  if (bytes.subarray(0, prefix.length).toString() !== prefix) return bytes;
+  const value = bytes.toString('utf8').slice(prefix.length, -2);
+  const decoded = Buffer.from(value, 'base64');
+  if (decoded.length <= 28 || !bytes.equals(encodePinata(decoded))) throw invalid();
+  return decoded;
+}
+
+function encodePinata(bytes) {
+  return Buffer.from(JSON.stringify({ encryptedV1: bytes.toString('base64') }));
+}
+
+function mockCidFor(bytes) {
+  return 'mock-' + crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+async function retrieveEncryptedFile(cid, mode, verifying = false) {
+  if (mode === 'mock') {
+    if (typeof cid !== 'string' || !/^mock-[0-9a-f]{64}$/.test(cid)) {
+      throw new StorageError(400, 'Invalid or unsafe CID format.');
+    }
+    try {
+      const bytes = fs.readFileSync(path.join(mockDir, cid + '.bin'));
+      if (mockCidFor(bytes) !== cid) throw invalid();
+      return bytes;
+    } catch (err) {
+      if (err instanceof StorageError) throw err;
+      throw new StorageError(404, 'Encrypted object unavailable.');
+    }
+  }
+  if (!isValidCid(cid)) throw invalid();
+  if (mode === 'pinata') {
+    const raw = await request(gateway() + cid, {}, Math.ceil(maxBytes / 3) * 4 + 64, false, verifying);
+    const bytes = decodePinata(raw);
+    if (bytes.length <= 28 || bytes.length > maxBytes) throw invalid();
+    return bytes;
+  }
+  if (mode !== 'kubo') throw configError();
+  try {
+    return await request(getKuboApiUrl() + '/api/v0/cat?arg=' + cid, { method: 'POST' }, maxBytes);
+  } catch (err) {
+    if (![404, 503].includes(err.statusCode)) throw err;
+    return request(getKuboGatewayUrl() + '/ipfs/' + cid, {}, maxBytes);
+  }
+}
+
+async function uploadEncryptedFile(bytes, _filename, journal) {
+  const mode = checkConfig();
+  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maxBytes) throw invalid();
+  if (mode === 'mock') {
+    const cid = mockCidFor(bytes);
+    fs.mkdirSync(mockDir, { recursive: true });
+    fs.writeFileSync(path.join(mockDir, cid + '.bin'), bytes, { mode: 0o600 });
+    journal?.stored(cid);
     return { cid, mode };
   }
-
-  // eslint-disable-next-line no-console
-  console.warn(
-    '⚠️  IPFS MOCK MODE — IPFS_PROVIDER is set to mock. Storing the encrypted file locally instead of on real IPFS.'
-  );
-  const cid = uploadToMock(encryptedBuffer);
+  const pinata = mode === 'pinata';
+  const body = new FormData();
+  const headers = {};
+  const name = journal?.id || crypto.randomUUID();
+  if (pinata) {
+    if (!require('../crypto/aesService').isEncryptedOutput(bytes)) throw invalid();
+    headers.Authorization = 'Bearer ' + process.env.PINATA_JWT.trim();
+    body.append('network', 'public');
+    body.append('file', new Blob([encodePinata(bytes)], { type: 'application/json' }), name + '.json');
+  } else {
+    body.append('file', new Blob([bytes]), name + '.enc');
+  }
+  const url = pinata ? uploadUrl : getKuboApiUrl() + '/api/v0/add?pin=true';
+  const result = await request(url, { method: 'POST', headers, body }, 65536, true);
+  let data;
+  try { data = JSON.parse(result); } catch { throw invalid(); }
+  const cid = pinata ? data?.data?.cid : data?.Hash;
+  if (!isValidCid(cid)) throw invalid();
+  journal?.stored(cid);
+  const check = await retrieveEncryptedFile(cid, mode, true);
+  if (!check.equals(bytes)) throw invalid();
   return { cid, mode };
 }
 
-/**
- * Retrieves the encrypted buffer previously stored under `cid`. `mode`
- * must be the mode the record was originally uploaded with ('kubo' | 'mock').
- */
-async function retrieveEncryptedFile(cid, mode) {
-  if (mode === 'kubo' || mode === 'pinata') {
-    return retrieveFromKubo(cid);
-  }
-  return retrieveFromMock(cid);
-}
-
-module.exports = {
-  uploadEncryptedFile,
-  retrieveEncryptedFile,
-  getMode,
-  isValidCid,
-  getKuboApiUrl,
-  getKuboGatewayUrl,
-};
+module.exports = { uploadEncryptedFile, retrieveEncryptedFile, getMode, checkConfig,
+  isValidCid, getKuboApiUrl, getKuboGatewayUrl, StorageError };

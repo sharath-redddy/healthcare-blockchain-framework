@@ -49,7 +49,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 | **Module 3** | Patient Dashboard | Document upload portal, record timeline, active credentials | ✅ Verified |
 | **Module 4** | Medical Record Upload | Native zero-dependency streaming binary multipart parser, MIME & size checks | ✅ Verified |
 | **Module 5** | AES-256-GCM Encryption | Authenticated symmetric envelope encryption; random 32-byte key per document | ✅ Verified |
-| **Module 6** | IPFS Integration | Local Kubo and mock storage for encrypted files | ✅ Verified |
+| **Module 6** | IPFS Integration | [Pinata, Kubo and mock encrypted storage](docs/encrypted-storage.md) | Local and simulated checks |
 | **Module 7** | Smart Contracts | `HealthcareRecords.sol` managing role registry, CID indexing, and access events | ✅ Verified |
 | **Module 8** | Layer-2 Integration | Patient-signed transactions and receipt checks on local Hardhat | ✅ Verified |
 | **Module 9** | Access Control Engine | Patient-controlled grant/revoke workflows with real on-chain enforcement | ✅ Verified |
@@ -71,7 +71,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 | **Frontend** | React 18, Vite 7 | Fast HMR, responsive SPA, custom modern CSS design system |
 | **Backend** | Node.js (Built-in `http`, `crypto`) | Zero runtime dependency overhead for core routing & crypto |
 | **Blockchain** | Solidity 0.8.24, Hardhat, Ethers.js v6 | EVM Layer-2 compatibility (Polygon Amoy / Arbitrum Sepolia) |
-| **Decentralized Storage** | IPFS (Kubo / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
+| **Decentralized Storage** | IPFS (Pinata / Kubo / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
 | **Symmetric Encryption**| AES-256-GCM | Authenticated encryption preventing ciphertext tampering |
 | **Asymmetric Key Wrap** | RSA-OAEP (SHA-256, 2048-bit) | Secure delivery of document AES keys to authorized providers |
 | **Audit Layer** | Smart Contract Events + Backend Audit Service | Dual-layer auditing (on-chain immutable logs + queryable events) |
@@ -108,6 +108,8 @@ The development API listens on loopback port 4000. Use synthetic data. For a loc
 - Link a wallet by signing with the selected MetaMask account. An administrator provisioning a profile with a wallet needs a signature from that wallet. A profile can also be created without a wallet.
 - For patient or doctor recovery, verify identity separately and use `npm run issue-reset` in a private terminal. Convey the single-use token securely. It expires after 15 minutes. No email provider is configured.
 - Back up the database, encrypted storage and original encryption key separately. A new local database can create a private `backend/.local-master.key`. Existing installations should retain their original `MASTER_ENCRYPTION_KEY`. Production requires a private 64-character hexadecimal key. During a transition, `LEGACY_MASTER_ENCRYPTION_KEY` enables reads with the previous key. Keep it available until every old envelope has been migrated and verified. Changing configuration alone does not re-encrypt old records.
+
+For Pinata Free setup, quota checks, the optional live probe and recovery, see [Encrypted storage and recovery](docs/encrypted-storage.md). Public IPFS can expose encrypted objects and metadata. Use synthetic files only.
 
 ### 4. Frontend Setup & Build
 ```powershell

@@ -14,7 +14,7 @@ function PortalRoleSelection({ role, onBack, onLogin, onRegister }) {
       registerLabel: 'Create Patient Account',
       loginLabel: 'Sign In to Patient Portal',
       features: [
-        'Client-side AES-256-GCM encryption before IPFS storage',
+        'Server-side AES-256-GCM encryption before IPFS storage',
         'Authorize specific clinical providers using Doctor ID',
         'Instantly revoke doctor permissions at any time',
         'Immutable cryptographic audit trail for all events',

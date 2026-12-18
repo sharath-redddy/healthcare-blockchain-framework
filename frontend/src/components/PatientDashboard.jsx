@@ -334,7 +334,7 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
           <div className="portal-card-header">
             <h3>My Medical Records Stored Off-Chain</h3>
             <p className="portal-card-sub">
-              Encrypted with AES-256-GCM before upload to IPFS. Plaintext never leaves your authenticated session.
+              Encrypted with AES-256-GCM before upload to IPFS. Use synthetic files only. The backend encrypts each file before storage.
             </p>
           </div>
 
@@ -373,7 +373,7 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
                         <span className="mono-badge" title={r.cid}>
                           {r.cid.slice(0, 14)}...
                         </span>
-                        <span className="storage-tag">{r.isMockIpfs ? 'Local IPFS (Mock)' : 'Kubo IPFS (Local)'}</span>
+                        <span className="storage-tag">{r.isMockIpfs ? 'Local IPFS (Mock)' : r.ipfsMode === 'pinata' ? 'Pinata IPFS' : 'Kubo IPFS (Local)'}</span>
                       </td>
                       <td>
                         {r.txHash ? (

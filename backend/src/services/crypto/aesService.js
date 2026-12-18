@@ -63,6 +63,7 @@ function encryptMedicalFile(plainBuffer) {
   const { iv, authTag, ciphertext } = encryptBuffer(plainBuffer, fileKey);
   const wrappedFileKey = wrapFileKey(fileKey);
   const encryptedPayload = Buffer.concat([iv, authTag, ciphertext]);
+  generated.set(encryptedPayload, crypto.createHash('sha256').update(encryptedPayload).digest());
   return { encryptedPayload, wrappedFileKey };
 }
 
@@ -80,7 +81,14 @@ function decryptMedicalFile(encryptedPayload, wrappedFileKey) {
   return decryptBuffer({ iv, authTag, ciphertext }, fileKey);
 }
 
+// Pinata accepts only an intact output of this process's encryption step.
+const generated = new WeakMap();
+function isEncryptedOutput(bytes) {
+  return generated.get(bytes)?.equals(crypto.createHash('sha256').update(bytes).digest()) === true;
+}
+
 module.exports = {
+  isEncryptedOutput,
   generateFileKey,
   encryptBuffer,
   decryptBuffer,

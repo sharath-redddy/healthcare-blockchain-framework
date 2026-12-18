@@ -58,7 +58,8 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
   const { encryptedPayload, wrappedFileKey } = aesService.encryptMedicalFile(fileBuffer);
 
   // ---- Module 6: only encrypted payload sent to IPFS ----
-  const { cid, mode } = await ipfsService.uploadEncryptedFile(encryptedPayload, filename);
+  const journal = require('../services/ipfs/uploadJournal').begin(ipfsService.checkConfig());
+  const { cid, mode } = await ipfsService.uploadEncryptedFile(encryptedPayload, undefined, journal);
 
   const metadata = {
     patientId, patientAddress: patient.walletAddress || null, originalFilename: filename,
@@ -310,11 +311,11 @@ async function retrieveDecryptedRecord({ recordId, requesterId }) {
       patientId: record.patientId,
       recordId: record.id,
       result: AUDIT_RESULTS.FAILED,
-      details: `Decryption error: ${decryptionErr.message}`,
+      details: 'Encrypted record authentication failed.',
     });
     return {
       statusCode: 500,
-      body: { error: `Failed to decrypt medical record: ${decryptionErr.message}` },
+      body: { error: 'Failed to decrypt medical record.' },
     };
   }
 

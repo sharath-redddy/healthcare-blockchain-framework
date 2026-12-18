@@ -348,7 +348,7 @@ function DoctorDashboard({ connectedWallet, currentUser, activeSubTab, onSelectS
                       <td>{(r.sizeBytes / 1024).toFixed(1)} KB</td>
                       <td>
                         <code className="mono-badge" title={r.cid}>
-                          {r.cid.slice(0, 14)}...
+                          {r.cid.slice(0, 14)}... {r.ipfsMode === 'mock' ? '(Mock)' : r.ipfsMode}
                         </code>
                       </td>
                       <td>
