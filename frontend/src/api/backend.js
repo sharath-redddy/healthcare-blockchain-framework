@@ -64,7 +64,7 @@ export async function uploadRecord({ patientId, file }) {
     throw new Error(body.error || 'Failed to upload record.');
   }
   const result = await finishOperation(body, 'addRecord');
-  return { ...result.record, mode: result.mode || 'hardhat' };
+  return { ...result.record, mode: result.mode };
 }
 
 export async function fetchRecordsForPatient(patientId) {

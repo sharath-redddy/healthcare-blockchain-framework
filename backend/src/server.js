@@ -168,7 +168,7 @@ function createServer({ deliverReset } = {}) {
       }
 
       if (req.method === 'GET' && pathname === '/api/chain') {
-        return sendJson(res, { statusCode: 200, body: { ...operations.config(), storage: storage.getMode(), role: req.user.role } });
+        return sendJson(res, { statusCode: 200, body: { ...await operations.config(), storage: storage.getMode(), role: req.user.role } });
       }
       if (pathname === '/api/chain/operations' || pathname.startsWith('/api/chain/operations/')) {
         if (req.user.role !== ROLES.PATIENT) {

@@ -1,3 +1,5 @@
+import TransactionHash from './TransactionHash';
+import { realMode } from '../services/testNetworks';
 // Module 3, 4, 5, 6, 9, 12, 13: Patient Healthcare Portal
 // Strict Session-Bound Architecture:
 // - All operations strictly bound to authenticated patient session (currentUser)
@@ -79,7 +81,7 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
   }, [loadPatientData]);
 
   const loadPending = useCallback(async () => {
-    if (chainMode !== 'hardhat') return;
+    if (!realMode(chainMode) && chainMode !== 'unavailable') return;
     try {
       setPending((await openOperations()).pending);
     } catch {
@@ -90,11 +92,18 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
 
   useEffect(() => { loadPending(); }, [loadPending]);
 
-  async function reconcile(op, cancel) {
+  async function reconcile(op, cancel, manual = false) {
+    const hash = manual ? window.prompt('Enter only a public transaction hash from this wallet. Never enter a private key.')?.trim() : '';
+    if (manual && !hash) return;
+    if (manual && !/^0x[a-f0-9]{64}$/i.test(hash)) {
+      setStatusType('error');
+      setStatusMessage('Invalid transaction hash.');
+      return;
+    }
     if (cancel && !window.confirm('Only cancel if you never signed this request. A blockchain transfer cannot be undone.')) return;
     setBusy(true);
     try {
-      const result = await checkOperation(op.id, { cancel });
+      const result = await checkOperation(op.id, manual ? { txHash: hash } : { cancel });
       setStatusType(result.status === 'confirmed' ? 'success' : 'info');
       setStatusMessage(result.status === 'confirmed' ? 'Transaction verified and saved.'
         : result.status === 'cancelled' ? 'Unsigned request cancelled.' : 'No confirmation yet. Check again later.');
@@ -154,13 +163,13 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
     setBusy(true);
     setStatusMessage(null);
     try {
-      setStatusMessage(chainMode === 'hardhat'
+      setStatusMessage(realMode(chainMode)
         ? 'Encrypting and storing the file. Confirm registration with the linked wallet when prompted.'
         : 'Encrypting and storing the file…');
       setStatusType('info');
       const record = await uploadRecord({ patientId, file });
       setStatusType('success');
-      setStatusMessage(record.mode === 'hardhat'
+      setStatusMessage(realMode(record.mode)
         ? `Encrypted and registered as record #${record.onChainRecordId} (tx: ${record.txHash.slice(0, 12)}…).`
         : `${record.mode === 'mock' ? 'Mock demo' : 'Offline'} · Encrypted file saved. No real transaction sent.`);
 
@@ -228,6 +237,9 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
         <div key={op.id} className="portal-alert alert-info">
           {op.method} · {op.status === 'pending' ? 'Pending' : 'Unconfirmed'} · {op.target.slice(0, 16)}…
           <button className="portal-btn-primary" disabled={busy} onClick={() => reconcile(op, false)}>Check transaction</button>
+          {chainMode === 'arbitrumSepolia' && (
+            <button disabled={busy} onClick={() => reconcile(op, false, true)}>Check wallet hash</button>
+          )}
           {!op.txHash && <button disabled={busy} onClick={() => reconcile(op, true)}>Cancel unsigned request</button>}
         </div>
       ))}
@@ -378,7 +390,7 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
                       <td>
                         {r.txHash ? (
                           <span className="tx-hash-badge" title={r.txHash}>
-                            {r.txHash.startsWith('0xmock') ? 'Mock demo' : r.txHash.slice(0, 10) + '…'}
+                            <TransactionHash item={r}>{r.txHash.startsWith('0xmock') ? 'Mock demo' : r.txHash.slice(0, 10) + '…'}</TransactionHash>
                           </span>
                         ) : (
                           <span className="tx-none">—</span>
@@ -417,8 +429,11 @@ function PatientDashboard({ chainMode, connectedWallet, currentUser, activeSubTa
           <div className="portal-card-header">
             <h3>Upload &amp; Encrypt Medical File</h3>
             <p className="portal-card-sub">
+              {chainMode === 'arbitrumSepolia' && (
+                <>Public testnet. Use synthetic files only. Wallets, CIDs and permission events are public. </>
+              )}
               <strong>Stage 1</strong>: File is AES-256-GCM encrypted on the backend and stored in IPFS.
-              {chainMode === 'hardhat' && (
+              {realMode(chainMode) && (
                 <> <strong>Stage 2</strong>: MetaMask will then register the CID on-chain via <code>addRecord(cid)</code>.</>
               )}
             </p>

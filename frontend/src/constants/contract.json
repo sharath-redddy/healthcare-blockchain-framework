@@ -22,5 +22,6 @@
     "function revokeAccess(address provider)",
     "function roles(address) view returns (uint8)"
   ],
+  "creationHash": "0xa2863c15ac86958c53d9337c2d067df1456dd3d459ba490f66d85d2417aec486",
   "runtimeHash": "0x79579c74c7f7caf4680d7819f77f534e18075456efd20f9f815e2df6c8b749d9"
 }

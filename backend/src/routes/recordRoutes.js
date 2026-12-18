@@ -51,7 +51,7 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
   const patient = userService.getUserById(patientId);
 
   if (operations.mode() === 'unavailable') return { statusCode: 503, body: { error: 'Invalid chain configuration.' } };
-  if (operations.mode() === 'hardhat' && !patient.walletAddress) {
+  if (operations.live() && !patient.walletAddress) {
     return { statusCode: 409, body: { error: 'Link a registered patient wallet before uploading.' } };
   }
 
@@ -66,7 +66,7 @@ async function uploadRecord({ patientId, filename, mimeType, fileBuffer }) {
     patientId, patientAddress: patient.walletAddress || null, originalFilename: filename,
     mimeType, sizeBytes: fileBuffer.length, cid, ipfsMode: mode, wrappedFileKey,
   };
-  if (operations.mode() === 'hardhat') {
+  if (operations.live()) {
     return operations.prepare('addRecord', patient, null, metadata);
   }
   const mock = blockchainService.isMockMode() && patient.walletAddress
@@ -125,7 +125,9 @@ function listRecordsByPatient(patientId) {
     return { statusCode: 404, body: { error: `No user found with id "${patientId}".` } };
   }
 
-  const records = recordService.listRecordsByPatient(patientId).map((r) => r.toPublicMetadata());
+  const records = recordService.listRecordsByPatient(patientId).map(r => ({
+    ...r.toPublicMetadata(), explorerUrl: operations.explorer(r.txHash),
+  }));
   return { statusCode: 200, body: { records } };
 }
 

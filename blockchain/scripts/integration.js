@@ -13,6 +13,9 @@ const artifact = require('../artifacts/contracts/HealthcareRecords.sol/Healthcar
 
 const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'local-health-'));
 const dbPath = path.join(directory, 'test.sqlite');
+const finality = process.argv.includes('--finality');
+const chainId = finality ? 421614 : 31337;
+let proxy;
 const simulated = process.argv.includes('--simulate-pinata');
 const fault = value => fs.writeFileSync(path.join(directory, 'fault'), value);
 if (simulated) {
@@ -68,19 +71,20 @@ async function run() {
   // Do not echo the development node's built-in test keys.
   node = spawn(process.execPath, [require.resolve('hardhat/internal/cli/cli'), 'node',
     '--hostname', '127.0.0.1', '--port', String(rpcPort)], {
-    cwd: root, stdio: 'ignore', env: { ...process.env, PRIVATE_KEY: '', RPC_URL: '', CHAIN_ID: '31337' },
+    cwd: root, stdio: 'ignore', env: { ...process.env, PRIVATE_KEY: '', RPC_URL: '', ISOLATED_TEST: '1', FIXTURE_CHAIN_ID: String(chainId) },
   });
   await ready(async () => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) }))
-    .json().then(v => v.result === '0x7a69'));
-  rpc = new JsonRpcProvider(url, 31337, { cacheTimeout: -1, pollingInterval: 100 });
+    .json().then(v => Number(v.result) === chainId));
+  rpc = new JsonRpcProvider(url, chainId, { cacheTimeout: -1, pollingInterval: 100 });
   const deployer = await rpc.getSigner(0);
   const factory = new ContractFactory(artifact.abi, artifact.bytecode, deployer);
   const contract = await factory.deploy();
   await contract.waitForDeployment();
   const other = await factory.deploy();
   await other.waitForDeployment();
-  console.log('Chain 31337 contract', contract.target);
+  if (finality) proxy = await require('./finalityRpc').fixture(url);
+  console.log('Local Hardhat, chain', chainId, finality ? 'SIMULATED finality' : '', contract.target);
   const apiPort = await port();
   api = 'http://127.0.0.1:' + apiPort;
   async function start(overrides = {}) {
@@ -89,7 +93,8 @@ async function run() {
     server = spawn(process.execPath, [...preload, 'src/index.js'], {
       cwd: backend, stdio: 'ignore',
       env: { ...process.env, NODE_ENV: 'development', ISOLATED_TEST: '1', DB_PATH: dbPath, PORT: String(apiPort),
-        RPC_URL: url, CONTRACT_ADDRESS: contract.target, CHAIN_ID: '31337', PRIVATE_KEY: '',
+        RPC_URL: proxy?.url || url, CONTRACT_ADDRESS: contract.target, CHAIN_ID: String(chainId), PRIVATE_KEY: '',
+        DEPLOYMENT_TX_HASH: contract.deploymentTransaction().hash,
         MASTER_ENCRYPTION_KEY: key, LEGACY_MASTER_ENCRYPTION_KEY: '', IPFS_PROVIDER: simulated ? 'pinata' : kubo ? 'kubo' : 'mock',
         PINATA_JWT: randomBytes(24).toString('hex'), PINATA_GATEWAY_URL: 'https://fixture.mypinata.cloud',
         SIMULATION_DIRECTORY: directory, PINATA_FREE_PLAN_CONFIRMED: simulated ? 'true' : 'false',
@@ -166,7 +171,24 @@ async function run() {
   await confirm(a, opA, '0x' + '4'.repeat(64), 409);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM records').get().n, 0);
   pass('foreign sessions, foreign signers, supplied receipts and fabricated hashes denied');
-  const recA = (await confirm(a, opA, txA)).record;
+  if (finality) {
+    assert.equal((await request(a, 'chain')).mode, 'arbitrumSepolia');
+    proxy.height = (await rpc.getBlockNumber()) - 1;
+    await confirm(a, opA, txA, 202);
+    assert.equal((await request(a, 'records')).records.length, 0);
+    proxy.outage = true;
+    await confirm(a, opA, txA, 503);
+    proxy.outage = false;
+    proxy.wrongNetwork = true;
+    await confirm(a, opA, txA, 503);
+    proxy.wrongNetwork = false;
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM records').get().n, 0);
+    proxy.height = null;
+    pass('mined upload stays private during finality lag, RPC outage and wrong-network responses');
+  }
+  const resultA = await confirm(a, opA, txA);
+  assert.equal(resultA.explorerUrl, null);
+  const recA = resultA.record;
   await confirm(a, opA, txA, 409);
   const txB = await send(b, opB);
   await start(); // mined but never posted the hash
@@ -201,6 +223,13 @@ async function run() {
   pass('two encrypted uploads, verified owners, duplicate rejection, restart recovery and decryption');
   const prepare = async (who, doc, action = 'grant', status = 202) =>
     (await request(who, 'access/' + action + '-by-doctor-id', { doctorId: doc.doctorId }, status)).operation;
+  if (finality) {
+    await start({ CONTRACT_ADDRESS: other.target });
+    assert.equal((await request(a, 'chain')).mode, 'unavailable');
+    await prepare(a, x, 'grant', 503);
+    await start();
+    pass('same bytecode at wrong deployment address rejected');
+  }
   const cancelled = await prepare(a, x);
   await request(a, opPath(cancelled), { cancel: true });
   assert.equal(db.prepare('SELECT COUNT(*) n FROM access_permissions').get().n, 0);
@@ -231,6 +260,20 @@ async function run() {
   assert.equal(db.prepare('SELECT COUNT(*) n FROM access_permissions').get().n, 0);
   pass('pending and reverted transactions cannot publish a permission');
   const ax = await prepare(a, x), by = await prepare(b, y);
+  if (finality) {
+    proxy.height = await rpc.getBlockNumber();
+    const snapshot = await rpc.send('evm_snapshot', []);
+    const orphan = await send(a, ax);
+    await confirm(a, ax, orphan, 202);
+    await request(x, 'records/' + recA.id + '/retrieve', undefined, 403);
+    assert.equal(await rpc.send('evm_revert', [snapshot]), true);
+    await confirm(a, ax, orphan, 202);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM access_permissions').get().n, 0);
+    await request(x, 'records/' + recA.id + '/retrieve', undefined, 403);
+    await rpc.send('evm_mine', []);
+    proxy.height = null;
+    pass('orphaned grant survives as pending and never authorizes a doctor');
+  }
   const hx = await send(a, ax), hy = await send(b, by);
   await confirm(a, ax, hy, 409);
   assert.equal((await confirm(a, ax, hx)).accessGranted, true);
@@ -254,7 +297,15 @@ async function run() {
   await wrongDoctor.wait();
   await confirm(a, revoke, wrongDoctor.hash, 409);
   await matrix(false);
+  if (finality) proxy.height = await rpc.getBlockNumber();
   const hr = await send(a, revoke);
+  if (finality) {
+    await confirm(a, revoke, hr, 202);
+    await read(x, recA, 403);
+    await read(y, recB, 200);
+    proxy.height = null;
+    pass('unfinalized revoke blocks reads immediately without affecting patient B');
+  }
   assert.equal((await confirm(a, revoke, hr)).accessGranted, false);
   await matrix(true);
   const fresh = await prepare(a, x);
@@ -275,7 +326,7 @@ async function run() {
   await ready(() => db.prepare('SELECT status FROM chain_operations WHERE id=?').get(interrupted.id).status === 'replaced');
   await matrix(true);
   pass('restart recognizes a mined nonce cancellation without granting access');
-  await start({ ENABLE_MOCK_BLOCKCHAIN: 'true' });
+  await start({ ENABLE_MOCK_BLOCKCHAIN: 'true', CHAIN_ID: '31337' });
   await prepare(a, x, 'grant', 409);
   await read(y, recB, 403);
   await start();
@@ -320,6 +371,7 @@ run().catch(error => {
   db?.close();
   rpc?.destroy();
   await stop(server);
+  proxy?.stop();
   await stop(node);
   fs.rmSync(directory, { recursive: true, force: true });
 });

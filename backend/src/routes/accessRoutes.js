@@ -264,7 +264,7 @@ async function getPatientAuthorizedDoctors(patientId) {
       doctorAddress: row.doctor_address,
       status,
       grantedAt: row.updated_at,
-      txHash: row.tx_hash,
+      txHash: row.tx_hash, explorerUrl: operations.explorer(row.tx_hash),
     });
   }
 
@@ -313,7 +313,7 @@ async function getAuthorizedPatientsForDoctor(providerId) {
         patientAddress: row.patient_address,
         grantedAt: row.updated_at,
         recordCount: row.record_count,
-        txHash: row.tx_hash,
+        txHash: row.tx_hash, explorerUrl: operations.explorer(row.tx_hash),
       });
     }
   }

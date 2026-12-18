@@ -1,6 +1,7 @@
+import { selectNetwork, testNetworks, walletError, realMode } from './testNetworks';
 import { API_BASE_URL } from '../api/origin';
 const EXPECTED_CHAIN_ID = import.meta.env.VITE_CHAIN_ID
-  ? parseInt(import.meta.env.VITE_CHAIN_ID, 10)
+  ? Number(import.meta.env.VITE_CHAIN_ID)
   : 31337; // default: Hardhat local
 
 const CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS || null;
@@ -53,64 +54,8 @@ export async function getCurrentChainId() {
   return parseInt(hexId, 16);
 }
 
-const KNOWN_NETWORKS = {
-  31337: {
-    chainId: '0x7a69',
-    chainName: 'Hardhat Localhost',
-    nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
-    rpcUrls: ['http://127.0.0.1:8545'],
-  },
-  80002: {
-    chainId: '0x13882',
-    chainName: 'Polygon Amoy Testnet',
-    nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
-    rpcUrls: ['https://rpc-amoy.polygon.technology'],
-    blockExplorerUrls: ['https://amoy.polygonscan.com'],
-  },
-  11155111: {
-    chainId: '0xaa36a7',
-    chainName: 'Sepolia Testnet',
-    nativeCurrency: { name: 'SepoliaETH', symbol: 'ETH', decimals: 18 },
-    rpcUrls: ['https://rpc.sepolia.org'],
-    blockExplorerUrls: ['https://sepolia.etherscan.io'],
-  },
-};
-
-/**
- * Checks if MetaMask is on the expected chain (VITE_CHAIN_ID).
- * If not, prompts MetaMask to switch or automatically add the network.
- */
 export async function ensureCorrectNetwork() {
-  const chainId = await getCurrentChainId();
-  if (chainId === EXPECTED_CHAIN_ID) return; // already correct
-
-  const hexChainId = `0x${EXPECTED_CHAIN_ID.toString(16)}`;
-  try {
-    await window.ethereum.request({
-      method: 'wallet_switchEthereumChain',
-      params: [{ chainId: hexChainId }],
-    });
-  } catch (err) {
-    // Error code 4902 = chain not added to MetaMask yet
-    if (err.code === 4902 && KNOWN_NETWORKS[EXPECTED_CHAIN_ID]) {
-      try {
-        await window.ethereum.request({
-          method: 'wallet_addEthereumChain',
-          params: [KNOWN_NETWORKS[EXPECTED_CHAIN_ID]],
-        });
-        return;
-      } catch (addErr) {
-        throw new Error(`Failed to add network ${EXPECTED_CHAIN_ID} to MetaMask: ${addErr.message}`);
-      }
-    }
-    if (err.code === 4902) {
-      throw new Error(
-        `Network with chain ID ${EXPECTED_CHAIN_ID} is not configured in MetaMask. ` +
-          'Add the network manually or configure VITE_CHAIN_ID in frontend/.env.'
-      );
-    }
-    throw new Error(`Failed to switch MetaMask to chain ID ${EXPECTED_CHAIN_ID}: ${err.message}`);
-  }
+  await selectNetwork(window.ethereum, EXPECTED_CHAIN_ID);
 }
 
 // -----------------------------------------------------------------------
@@ -201,15 +146,16 @@ export async function getAuthenticatedWallet(expected, purpose = 'link') {
 }
 
 // -----------------------------------------------------------------------
-// Hardhat only. Both ends pin the network, deployment and compiled code.
+// Both ends pin the network, deployment and compiled code.
 async function signerContract(network, expected) {
-  if (network.chainId !== 31337 || EXPECTED_CHAIN_ID !== network.chainId ||
+  if (!testNetworks[network.chainId] || EXPECTED_CHAIN_ID !== network.chainId ||
       !CONTRACT_ADDRESS || CONTRACT_ADDRESS.toLowerCase() !== network.contract) {
-    throw new Error('Check the local contract address and chain ID in both applications.');
+    throw new Error('Check the contract address and chain ID in both applications.');
   }
+  await ensureCorrectNetwork();
   const address = await connectWallet();
   if (address !== expected.toLowerCase()) throw new Error('Select your linked wallet in MetaMask.');
-  if (await getCurrentChainId() !== network.chainId) throw new Error('Switch MetaMask to Hardhat Localhost.');
+  if (await getCurrentChainId() !== network.chainId) throw new Error('The wallet network changed. Check MetaMask and try again.');
   const { BrowserProvider, Contract, keccak256 } = await import('ethers');
   const provider = new BrowserProvider(window.ethereum, network.chainId);
   const signer = await provider.getSigner(address);
@@ -221,13 +167,19 @@ async function signerContract(network, expected) {
 
 export async function ensureWalletRole(network, address, role = network.role) {
   if (network.mode === 'mock' || network.mode === 'offline') return;
+  if (!realMode(network.mode)) throw new Error('Blockchain unavailable.');
   const contract = await signerContract(network, address);
   const [number, name] = { PATIENT: [1, 'Patient'], DOCTOR: [2, 'Doctor'], HOSPITAL_ADMIN: [3, 'Hospital'] }[role];
   const current = Number(await contract.getRole(address));
   if (current === number) return;
   if (current !== 0) throw new Error('The wallet has a different registered role.');
-  const tx = await contract['register' + name]({ chainId: network.chainId });
-  const receipt = await tx.wait(1, 30000);
+  let tx, receipt;
+  try {
+    tx = await contract['register' + name]({ chainId: network.chainId });
+    receipt = await tx.wait(1, 60000);
+  } catch (err) {
+    throw new Error(walletError(err, network.chainId));
+  }
   const registered = receipt?.logs.some(log =>
     log.address.toLowerCase() === network.contract && log.fragment?.name === name + 'Registered' &&
     log.args[0].toLowerCase() === address.toLowerCase());
@@ -241,5 +193,9 @@ export async function signOperation(op, method, target) {
       (target && target.toLowerCase() !== op.target)) throw new Error('The requested transaction changed.');
   const contract = await signerContract(op, op.patient);
   const tx = await contract[method](op.target, { chainId: op.chainId });
+  if (tx.chainId !== BigInt(op.chainId) || tx.to?.toLowerCase() !== op.contract ||
+      tx.from?.toLowerCase() !== op.patient || tx.data !== contract.interface.encodeFunctionData(method, [op.target])) {
+    throw new Error('Unexpected wallet transaction. Check its status before retrying.');
+  }
   return tx.hash;
 }

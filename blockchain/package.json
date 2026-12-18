@@ -8,7 +8,11 @@
     "test": "hardhat test",
     "node": "hardhat node",
     "test:storage": "npm run test:integration -- --simulate-pinata",
-    "test:integration": "hardhat compile && node scripts/contractSpec.js && node scripts/integration.js"
+    "test:integration": "hardhat compile && node scripts/contractSpec.js && node scripts/integration.js",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network arbitrumSepolia",
+    "verify:deployment": "hardhat run scripts/verifyDeployment.js --network arbitrumSepolia",
+    "test:finality": "npm run test:integration -- --finality",
+    "check:sepolia": "node scripts/checkNetwork.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",

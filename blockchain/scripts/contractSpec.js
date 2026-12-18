@@ -6,6 +6,7 @@ const { Interface, keccak256 } = require('ethers');
 const artifact = require('../artifacts/contracts/HealthcareRecords.sol/HealthcareRecords.json');
 const spec = {
   abi: new Interface(artifact.abi).format(),
+  creationHash: keccak256(artifact.bytecode),
   runtimeHash: keccak256(artifact.deployedBytecode),
 };
 for (const project of ['frontend', 'backend']) {

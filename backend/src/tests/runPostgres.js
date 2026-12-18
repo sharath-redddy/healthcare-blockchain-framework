@@ -6,13 +6,14 @@ const { testFiles } = require('./runAll');
 async function run() {
   const suites = [...testFiles, 'phase2.test.js', 'phase4.test.js',
     'verifyAccessScopingAndAdmin.js', 'verifySqlitePersistence.js'];
-  const integration = ['integration', 'storage'];
+  const integration = ['integration', 'storage', 'finality'];
   if (process.env.INTEGRATION_KUBO === 'true') integration.push('kubo');
   const failed = [];
   for (const name of [...suites, ...integration]) {
     await fixture(async url => {
       const chain = integration.includes(name);
       const args = chain ? ['scripts/integration.js'] : [path.join(__dirname, name)];
+      if (name === 'finality') args.push('--finality');
       if (name === 'storage') args.push('--simulate-pinata');
       const env = { ...process.env, NODE_ENV: 'test', ISOLATED_TEST: '1',
         TEST_DATABASE_URL: url, DB_PATH: ':memory:', IPFS_PROVIDER: 'mock',

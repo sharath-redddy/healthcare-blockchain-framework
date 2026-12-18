@@ -1,3 +1,4 @@
+import TransactionHash from './TransactionHash';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   verifyDoctorById,
@@ -245,7 +246,7 @@ function DoctorAccessManagement({ onActivity }) {
                     {doc.txHash && (
                       <div className="doc-card-info-row">
                         <span>Blockchain Tx:</span>
-                        <code className="font-mono text-muted">{doc.txHash.slice(0, 10)}...</code>
+                        <code className="font-mono text-muted"><TransactionHash item={doc}>{doc.txHash.slice(0, 10)}...</TransactionHash></code>
                       </div>
                     )}
                   </div>

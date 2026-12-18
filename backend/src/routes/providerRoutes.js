@@ -114,6 +114,7 @@ async function getAccessibleRecords({ providerId }) {
           cid: row.cid,
           ipfsMode: row.ipfs_mode,
           txHash: row.tx_hash,
+          explorerUrl: require('../services/blockchain/operations').explorer(row.tx_hash),
           onChainRecordId: row.on_chain_record_id,
           uploadedAt: row.uploaded_at,
           createdAt: row.created_at,

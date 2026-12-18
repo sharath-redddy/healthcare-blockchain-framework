@@ -33,11 +33,12 @@ const CHAIN_NAMES = {
   80001: 'Polygon Mumbai',
   80002: 'Polygon Amoy',
   31337: 'Hardhat Local',
+  421614: 'Arbitrum Sepolia',
   1337: 'Localhost',
 };
 
 const EXPECTED_CHAIN_ID = import.meta.env.VITE_CHAIN_ID
-  ? parseInt(import.meta.env.VITE_CHAIN_ID, 10)
+  ? Number(import.meta.env.VITE_CHAIN_ID)
   : 31337;
 
 function formatAddress(addr) {
@@ -72,6 +73,7 @@ function WalletConnect({ onConnected, onDisconnected, connectedWallet, compact =
 
     // Listen for chain changes
     const handleChainChanged = () => {
+      clearPendingLink();
       refreshChainId();
     };
 

@@ -1,3 +1,4 @@
+import TransactionHash from './TransactionHash';
 // Module 11 & 12: Doctor / Healthcare Provider Dashboard
 // Strict Session-Bound Architecture:
 // - All operations strictly bound to authenticated doctor session (currentUser)
@@ -354,7 +355,7 @@ function DoctorDashboard({ connectedWallet, currentUser, activeSubTab, onSelectS
                       <td>
                         {r.txHash ? (
                           <span className="tx-hash-badge" title={r.txHash}>
-                            {r.txHash.slice(0, 8)}...
+                            <TransactionHash item={r}>{r.txHash.slice(0, 8)}...</TransactionHash>
                           </span>
                         ) : (
                           <span className="tx-none">—</span>

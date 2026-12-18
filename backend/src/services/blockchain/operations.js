@@ -4,7 +4,7 @@ const { transaction } = require('../../database/migrate');
 const { randomUUID } = require('node:crypto');
 const { Interface, isHexString, zeroPadValue } = require('ethers');
 const { getDb } = require('../../database/db');
-const { CONTRACT_ADDRESS, CHAIN_ID, HEALTHCARE_RECORDS_ABI, RPC_URL } = require('../../constants/blockchain');
+const { CONTRACT_ADDRESS, CHAIN_ID, HEALTHCARE_RECORDS_ABI, RPC_URL, ARBITRUM, simulation } = require('../../constants/blockchain');
 const chain = require('./blockchainService');
 const users = require('../userService');
 const records = require('../recordService');
@@ -21,12 +21,30 @@ const unavailable = () => fail(503, 'Blockchain verification unavailable.');
 
 function mode() {
   if (chain.isMockMode()) return 'mock';
-  if (!RPC_URL && !CONTRACT_ADDRESS) return 'offline';
-  return chain.isBlockchainConfigured() ? 'hardhat' : 'unavailable';
+  if (CHAIN_ID === 31337 && !RPC_URL && !CONTRACT_ADDRESS) return 'offline';
+  if (!chain.isBlockchainConfigured() || (ARBITRUM && process.env.ENABLE_MOCK_BLOCKCHAIN === 'true')) return 'unavailable';
+  return ARBITRUM ? 'arbitrumSepolia' : 'hardhat';
 }
 
-function config() {
-  return { mode: mode(), chainId: CHAIN_ID, contract: CONTRACT_ADDRESS };
+function live() {
+  return ['hardhat', 'arbitrumSepolia'].includes(mode());
+}
+
+// Only expose public links for verified journal entries from this deployment.
+function explorer(txHash) {
+  if (!ARBITRUM || simulation || !live() || !isHexString(txHash, 32)) return null;
+  const row = getDb().prepare(`SELECT 1 FROM chain_operations WHERE tx_hash=? AND chain_id=?
+    AND contract=? AND status='confirmed' AND block_hash IS NOT NULL`).get(txHash, CHAIN_ID, CONTRACT_ADDRESS);
+  return row ? 'https://sepolia.arbiscan.io/tx/' + txHash : null;
+}
+
+async function config() {
+  let selected = mode();
+  if (ARBITRUM && live()) {
+    try { await chain.checkNetwork(); }
+    catch { selected = 'unavailable'; }
+  }
+  return { mode: selected, chainId: CHAIN_ID, contract: CONTRACT_ADDRESS };
 }
 
 function describe(op) {
@@ -62,15 +80,24 @@ function identitiesMatch(op) {
 // Linking requires both the session-bound challenge and the matching registration.
 async function validateRole(address, role) {
   if (['offline', 'mock'].includes(mode())) return null;
-  if (mode() !== 'hardhat') return unavailable();
+  if (!live()) return unavailable();
   const name = { PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL_ADMIN: 'Hospital' }[role];
-  const denied = fail(409, 'Confirm the matching wallet role on Hardhat first.');
+  const denied = fail(409, 'Confirm the matching wallet role on the selected test network first.');
   if (!name) return denied;
   try {
     const rpc = await chain.checkNetwork();
     const contract = chain.getContract();
     if (Number(await contract.getRole(address)) !== roles[role]) return denied;
-    const logs = await contract.queryFilter(contract.filters[name + 'Registered'](address), 0);
+    // Roles are immutable. Locate the first registration using bounded
+    // historical reads rather than requesting the entire chain's logs.
+    let from = ARBITRUM ? await chain.verifyDeployment(rpc) : 0;
+    let to = await rpc.getBlockNumber();
+    while (ARBITRUM && to - from >= 2000) {
+      const mid = Math.floor((from + to) / 2);
+      if (Number(await contract.getRole(address, { blockTag: mid })) === 0) from = mid + 1;
+      else to = mid;
+    }
+    const logs = await contract.queryFilter(contract.filters[name + 'Registered'](address), from, to);
     if (logs.length !== 1) return denied;
     const [log] = logs;
     const [tx, receipt, block] = await Promise.all([log.getTransaction(), log.getTransactionReceipt(), log.getBlock()]);
@@ -85,7 +112,7 @@ async function validateRole(address, role) {
 }
 
 async function prepare(method, patient, provider, payload) {
-  if (mode() !== 'hardhat') return unavailable();
+  if (!live()) return unavailable();
   if (!patient.walletAddress) return fail(409, 'Link your patient wallet first.');
   const target = provider ? lower(provider.walletAddress) : payload.cid;
   const db = getDb();
@@ -94,11 +121,12 @@ async function prepare(method, patient, provider, payload) {
     const contract = chain.getContract();
     const block = await rpc.getBlock('latest');
     const wallet = lower(patient.walletAddress);
-    if (Number(await contract.getRole(wallet)) !== roles.PATIENT) {
-      return fail(409, 'Register the linked patient wallet on this network first.');
+    const roleBlock = ARBITRUM ? { blockTag: await chain.finalizedHeight(rpc) } : {};
+    if (Number(await contract.getRole(wallet, roleBlock)) !== roles.PATIENT) {
+      return fail(409, 'Register the linked patient wallet and wait for network finality.');
     }
-    if (provider && Number(await contract.getRole(target)) !== roles[provider.role]) {
-      return fail(409, 'The provider wallet is not registered with the correct on-chain role.');
+    if (provider && Number(await contract.getRole(target, roleBlock)) !== roles[provider.role]) {
+      return fail(409, 'The provider role has not been confirmed on this network yet.');
     }
     return transaction(getDb(), () => {
       const id = randomUUID();
@@ -116,23 +144,33 @@ async function prepare(method, patient, provider, payload) {
 }
 
 // Find a mined transaction even if the browser closed before posting its hash.
-async function discover(rpc, op) {
+async function discover(rpc, op, height = null) {
   const topics = [abi.getEvent(events[op.method]).topicHash];
   if (op.provider_id) topics.push(zeroPadValue(op.patient, 32), zeroPadValue(op.target, 32));
   else topics.push(null, zeroPadValue(op.patient, 32));
-  const height = await rpc.getBlockNumber();
-  if (height <= op.start_block) return null;
-  const logs = await rpc.getLogs({ address: op.contract, fromBlock: op.start_block + 1, toBlock: height, topics });
-  for (const log of logs.reverse()) {
-    if (!op.provider_id && abi.parseLog(log).args.cid !== op.target) continue;
-    return log.transactionHash;
+  height ??= await rpc.getBlockNumber();
+  // Scan the newest matching indexed events first. Bound work on public RPC.
+  const floor = op.start_block + 1;
+  for (let page = 0; height >= floor; page++) {
+    if (page >= 12) {
+      const err = new Error('Search window exceeded.');
+      err.code = 'HISTORY_LIMIT';
+      throw err;
+    }
+    const fromBlock = ARBITRUM ? Math.max(floor, height - 1999) : floor;
+    const logs = await rpc.getLogs({ address: op.contract, fromBlock, toBlock: height, topics });
+    for (const log of logs.reverse()) {
+      if (log.removed || (!op.provider_id && abi.parseLog(log).args.cid !== op.target)) continue;
+      return log.transactionHash;
+    }
+    height = fromBlock - 1;
   }
   return null;
 }
 
 function end(op, status, hash, error) {
   const row = getDb().prepare(`UPDATE chain_operations SET status = ?, tx_hash = ?, payload = NULL
-    WHERE id = ? AND status IN ('prepared','pending')`).run(status, hash, op.id);
+    WHERE id = ? AND status IN ('prepared','pending') AND COALESCE(tx_hash,'')=?`).run(status, hash, op.id, op.tx_hash || '');
   if (!row.changes) return mismatch();
   return error ? fail(409, error) : { statusCode: 200, body: { status } };
 }
@@ -177,7 +215,7 @@ function publish(op, receipt, recordId, nonce) {
     db.exec('COMMIT');
     const result = record ? { record: record.toPublicMetadata() }
       : { patientId: patient.id, providerId: op.provider_id, accessGranted: granted };
-    return { statusCode: 200, body: { status: 'confirmed', txHash, ...result } };
+    return { statusCode: 200, body: { status: 'confirmed', mode: mode(), txHash, explorerUrl: explorer(txHash), ...result } };
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -187,16 +225,23 @@ function publish(op, receipt, recordId, nonce) {
 async function confirm(patientId, id, input) {
   const op = get(id);
   if (!op || op.patient_id !== patientId) return fail(404, 'Unknown operation.');
-  if (mode() !== 'hardhat' || op.chain_id !== CHAIN_ID || op.contract !== CONTRACT_ADDRESS ||
+  if (!live() || op.chain_id !== CHAIN_ID || op.contract !== CONTRACT_ADDRESS ||
       !identitiesMatch(op) || !open(op)) return mismatch();
   if (Object.keys(input).some(key => !['txHash', 'cancel'].includes(key)) ||
       ('txHash' in input && !isHexString(input.txHash, 32))) return fail(400, 'Expected only a transaction hash.');
   if (input.cancel && (input.txHash || op.tx_hash)) return mismatch();
-  if (op.tx_hash && input.txHash && lower(input.txHash) !== op.tx_hash) return mismatch();
+  const replacing = op.tx_hash && input.txHash && lower(input.txHash) !== op.tx_hash;
   try {
     const rpc = await chain.checkNetwork();
-    if ((await rpc.getBlock(op.start_block))?.hash !== op.anchor) return mismatch();
-    let hash = op.tx_hash || lower(input.txHash) || await discover(rpc, op);
+    const anchor = await rpc.getBlock(op.start_block);
+    if (!anchor || (!ARBITRUM && anchor.hash !== op.anchor)) return mismatch();
+    // The public head at preparation may reorg. Keep the original height
+    // cutoff and only accept later finalized evidence on the pinned deployment.
+    const finalized = ARBITRUM ? await chain.finalizedHeight(rpc) : null;
+    // An explicit speed-up can replace a vanished transaction only if it
+    // spends exactly the same nonce and passes all original intent checks.
+    if (replacing && (op.nonce === null || await rpc.getTransaction(op.tx_hash))) return mismatch();
+    let hash = lower(input.txHash) || op.tx_hash || await discover(rpc, op);
     if (!hash) {
       if (input.cancel === true && get(id)?.status === 'prepared') return end(op, 'cancelled', null);
       return pending(op);
@@ -204,16 +249,16 @@ async function confirm(patientId, id, input) {
     let tx = await rpc.getTransaction(hash);
     // A wallet can speed up or cancel a pending transaction by reusing its
     // nonce. Only follow a mined replacement signed by this same patient.
-    if (!tx && op.tx_hash && op.nonce !== null) {
-      if (await rpc.getTransactionCount(op.patient) <= op.nonce) return pending(op);
-      const replacement = await discover(rpc, op);
+    if (!tx && !replacing && op.tx_hash && op.nonce !== null) {
+      if (await rpc.getTransactionCount(op.patient, finalized ?? 'latest') <= op.nonce) return pending(op);
+      const replacement = await discover(rpc, op, finalized);
       tx = replacement && await rpc.getTransaction(replacement);
       if (!tx || tx.nonce !== op.nonce) {
         return end(op, 'replaced', hash, 'Transaction replaced without a matching confirmation.');
       }
       hash = replacement;
     }
-    if (!tx || tx.hash !== hash || lower(tx.from) !== op.patient || lower(tx.to) !== op.contract ||
+    if (!tx || (replacing && tx.nonce !== op.nonce) || tx.hash !== hash || lower(tx.from) !== op.patient || lower(tx.to) !== op.contract ||
         tx.chainId !== BigInt(CHAIN_ID) || tx.value !== 0n ||
         tx.data !== abi.encodeFunctionData(op.method, [op.target]) ||
         (tx.blockNumber !== null && tx.blockNumber <= op.start_block)) return mismatch();
@@ -221,9 +266,9 @@ async function confirm(patientId, id, input) {
     const db = getDb();
     if (db.prepare('SELECT 1 FROM chain_operations WHERE tx_hash=? AND id<>?').get(hash, id)) return mismatch();
     const receipt = await rpc.getTransactionReceipt(hash);
-    if (!receipt) {
+    if (!receipt || (ARBITRUM && receipt.blockNumber > finalized)) {
       const saved = db.prepare(`UPDATE chain_operations SET status='pending', tx_hash=?, nonce=?
-        WHERE id=? AND status IN ('prepared','pending') AND (tx_hash IS NULL OR tx_hash=?)`).run(hash, tx.nonce, id, hash);
+        WHERE id=? AND status IN ('prepared','pending') AND (tx_hash IS NULL OR tx_hash=?)`).run(hash, tx.nonce, id, op.tx_hash || hash);
       return saved.changes ? pending(get(id)) : mismatch();
     }
     const block = await rpc.getBlock(receipt.blockNumber);
@@ -231,6 +276,7 @@ async function confirm(patientId, id, input) {
         lower(receipt.from) !== op.patient || lower(receipt.to) !== op.contract ||
         receipt.blockHash !== block.hash || block.transactions[receipt.index] !== hash ||
         tx.blockHash !== receipt.blockHash) return mismatch();
+    if (ARBITRUM && (await rpc.getBlock(receipt.blockNumber))?.hash !== block.hash) return pending(op);
     if (receipt.status !== 1) return end(op, 'reverted', hash, 'Transaction reverted.');
     const logs = receipt.logs.filter(log => lower(log.address) === op.contract && log.transactionHash === hash &&
       log.blockHash === block.hash && !log.removed && log.topics[0] === abi.getEvent(events[op.method]).topicHash);
@@ -244,13 +290,29 @@ async function confirm(patientId, id, input) {
       if (lower(stored.patient) !== op.patient || stored.cid !== op.target || stored.timestamp !== args.timestamp) return mismatch();
     } else {
       if (lower(args.provider) !== op.target) return mismatch();
-      if (await contract.hasAccess(op.patient, op.target) !== (op.method === 'grantAccess') ||
-          await discover(rpc, op) !== hash) {
+      const state = await contract.hasAccess(op.patient, op.target, ARBITRUM ? { blockTag: finalized } : {});
+      if (state !== (op.method === 'grantAccess') ||
+          await discover(rpc, { ...op, start_block: receipt.blockNumber - 1 }, finalized) !== hash) {
         return end(op, 'superseded', hash, 'A newer permission decision superseded this transaction.');
       }
     }
+    if (ARBITRUM) {
+      // A newer soft decision may already contradict the finalized decision.
+      // Never report success until both agree.
+      if (op.provider_id && await contract.hasAccess(op.patient, op.target) !== (op.method === 'grantAccess')) {
+        return pending(op);
+      }
+      const again = await rpc.getTransactionReceipt(hash);
+      if (!again || again.status !== 1 || again.blockHash !== block.hash ||
+          (await rpc.getBlock(receipt.blockNumber))?.hash !== block.hash) return pending(op);
+    }
     return publish(op, receipt, args.recordId?.toString(), tx.nonce);
-  } catch { return unavailable(); }
+  } catch (error) {
+    if (error.code === 'HISTORY_LIMIT') {
+      return fail(409, 'Automatic history search limit reached. Check the wallet hash or review the journal before retrying.');
+    }
+    return unavailable();
+  }
 }
 
 // A simulation, a different deployment or a reset Hardhat chain cannot
@@ -265,9 +327,9 @@ async function verifiedRecord(id, wallet, cid) {
 }
 
 async function recover() {
-  if (mode() !== 'hardhat') return;
+  if (!live()) return;
   const rows = getDb().prepare("SELECT id, patient_id FROM chain_operations WHERE status IN ('prepared','pending')").all();
   for (const row of rows) await confirm(row.patient_id, row.id, {});
 }
 
-module.exports = { validateRole, verifiedRecord, recover, mode, config, prepare, confirm, list, describe };
+module.exports = { live, explorer, validateRole, verifiedRecord, recover, mode, config, prepare, confirm, list, describe };

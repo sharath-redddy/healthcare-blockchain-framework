@@ -1,7 +1,7 @@
 // Read-only RPC connection. The in-memory simulator is an explicit opt-in.
 const {
   RPC_URL,
-  CHAIN_ID, runtimeHash,
+  CHAIN_ID, runtimeHash, creationHash, ARBITRUM, DEPLOYMENT_HASH,
   CONTRACT_ADDRESS,
   HEALTHCARE_RECORDS_ABI,
   isBlockchainConfigured,
@@ -22,7 +22,7 @@ let cachedProvider = null;
 
 let cachedContract = null;
 
-let mockModeEnabled = process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
+let mockModeEnabled = false;
 const mockRecords = new Map(); // recordId -> { id, patient, cid, timestamp }
 let mockRecordCounter = 0;
 
@@ -41,7 +41,7 @@ function disableMockMode() {
 }
 
 function isMockMode() {
-  return mockModeEnabled || process.env.ENABLE_MOCK_BLOCKCHAIN === 'true';
+  return CHAIN_ID === 31337 && (mockModeEnabled || process.env.ENABLE_MOCK_BLOCKCHAIN === 'true');
 }
 
 function setMockAccess(patientAddress, providerAddress, granted, txHash = null) {
@@ -68,7 +68,7 @@ function assertReady() {
   if (!isBlockchainConfigured()) {
     throw new Error(
       'Blockchain is not configured. Set RPC_URL, CHAIN_ID and CONTRACT_ADDRESS in ' +
-        'backend/.env for local Hardhat. See README.md.'
+        'backend/.env for the selected test network. See README.md.'
     );
   }
 }
@@ -76,9 +76,43 @@ function assertReady() {
 function getProvider() {
   assertReady();
   if (!cachedProvider) {
-    cachedProvider = new ethers.JsonRpcProvider(RPC_URL, CHAIN_ID, { cacheTimeout: -1 });
+    const request = new ethers.FetchRequest(RPC_URL);
+    request.timeout = 12000;
+    cachedProvider = new ethers.JsonRpcProvider(request, CHAIN_ID, {
+      cacheTimeout: -1, staticNetwork: true, batchMaxCount: ARBITRUM ? 1 : 100,
+    });
   }
   return cachedProvider;
+}
+
+async function finalizedHeight(rpc) {
+  const block = await rpc.send('eth_getBlockByNumber', ['finalized', false]);
+  if (!block || !ethers.isHexString(block.hash, 32) || !ethers.isHexString(block.number)) {
+    throw new Error('Finality unavailable.');
+  }
+  return Number(BigInt(block.number));
+}
+
+let deployment;
+async function verifyDeployment(rpc) {
+  if (!deployment) {
+    const [tx, receipt] = await Promise.all([
+      rpc.getTransaction(DEPLOYMENT_HASH), rpc.getTransactionReceipt(DEPLOYMENT_HASH),
+    ]);
+    if (!tx || !receipt || receipt.status !== 1 || tx.to !== null || tx.value !== 0n ||
+        tx.hash !== DEPLOYMENT_HASH || tx.chainId !== BigInt(CHAIN_ID) ||
+        ethers.keccak256(tx.data) !== creationHash || receipt.hash !== tx.hash ||
+        tx.from !== receipt.from || tx.blockHash !== receipt.blockHash ||
+        receipt.contractAddress?.toLowerCase() !== CONTRACT_ADDRESS ||
+        ethers.getCreateAddress(tx).toLowerCase() !== CONTRACT_ADDRESS ||
+        await finalizedHeight(rpc) < receipt.blockNumber) throw new Error('Deployment not finalized.');
+    const block = await rpc.getBlock(receipt.blockNumber);
+    if (block?.hash !== receipt.blockHash || block.transactions[receipt.index] !== tx.hash) {
+      throw new Error('Deployment not canonical.');
+    }
+    deployment = block.number;
+  }
+  return deployment;
 }
 
 async function checkNetwork() {
@@ -89,6 +123,7 @@ async function checkNetwork() {
   if (Number(id) !== CHAIN_ID || ethers.keccak256(code) !== runtimeHash) {
     throw new Error('Unexpected chain or contract code.');
   }
+  if (ARBITRUM) await verifyDeployment(rpc);
   return rpc;
 }
 
@@ -181,7 +216,7 @@ async function getRecordOnChain(recordId) {
 }
 
 async function getPatientRecordIdsOnChain(patientAddress) {
-  if (mockModeEnabled) {
+  if (isMockMode()) {
     const ids = [];
     mockRecords.forEach((r, id) => {
       if (r.patient.toLowerCase() === patientAddress.toLowerCase()) {
@@ -198,6 +233,7 @@ async function getPatientRecordIdsOnChain(patientAddress) {
 
 // Test-only: lets isolated test scenarios force fresh provider/wallet/contract instances.
 function _resetForTests() {
+  deployment = null;
   cachedProvider = null;
 
   cachedContract = null;
@@ -206,7 +242,7 @@ function _resetForTests() {
 
 module.exports = {
   isBlockchainConfigured,
-  checkNetwork,
+  checkNetwork, finalizedHeight, verifyDeployment,
   getProvider,
   getContract,
   addRecordOnChain,

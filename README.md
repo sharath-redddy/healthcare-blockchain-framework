@@ -5,7 +5,7 @@
 [![Solidity](https://img.shields.io/badge/solidity-0.8.24-violet.svg)](./blockchain/contracts/HealthcareRecords.sol)
 [![Encryption](https://img.shields.io/badge/crypto-AES--256--GCM%20%2B%20RSA--OAEP-blue.svg)](./backend/src/services/crypto)
 
-A research-grade full-stack decentralized healthcare framework empowering patients with sovereign ownership and fine-grained access control over their electronic health records (EHR). Encrypted medical records are stored off-chain in decentralized IPFS storage, while Ethereum Layer-2 (Polygon / Arbitrum) smart contracts orchestrate access grants, revocations, and immutable audit logs with high throughput and near-zero gas costs.
+A research-grade full-stack decentralized healthcare framework empowering patients with sovereign ownership and fine-grained access control over their electronic health records (EHR). Encrypted medical records are stored off-chain in decentralized IPFS storage, while Ethereum Layer-2 smart contracts orchestrate access grants, revocations, and immutable audit logs with high throughput and near-zero gas costs.
 
 > **Source of Truth:** Design decisions conform strictly to the **Project Abstract**. The IEEE base paper (*Tarannum & Abidin, ISACC 2025*) serves as a conceptual reference; where it differs (e.g. zkSync vs. Polygon/Arbitrum), the Abstract specifications prevail.
 
@@ -31,7 +31,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
                                    ▼                ▼
      ┌────────────────────────────────────┐   ┌───────────────────────────┐
      │      Layer-2 Smart Contract        │   │    Decentralized IPFS     │
-     │     (Polygon Amoy / Arbitrum)      │   │  (Pinata Cloud / Local)   │
+     │     (Hardhat / Arbitrum Sepolia)   │   │  (Pinata Cloud / Local)   │
      │ • HealthcareRecords.sol            │   │                           │
      │ • Access Matrix & Permissions      │   │ • AES-256 encrypted blobs │
      │ • Immutable Event Logs             │   │ • Zero plaintext exposure │
@@ -70,7 +70,7 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 |---|---|---|
 | **Frontend** | React 18, Vite 7 | Fast HMR, responsive SPA, custom modern CSS design system |
 | **Backend** | Node.js (Built-in `http`, `crypto`) | Zero runtime dependency overhead for core routing & crypto |
-| **Blockchain** | Solidity 0.8.24, Hardhat, Ethers.js v6 | EVM Layer-2 compatibility (Polygon Amoy / Arbitrum Sepolia) |
+| **Blockchain** | Solidity 0.8.24, Hardhat, Ethers.js v6 | Hardhat local and Arbitrum Sepolia |
 | **Decentralized Storage** | IPFS (Pinata / Kubo / Local Mock) | Off-chain storage for medical data; CIDs stored on-chain |
 | **Symmetric Encryption**| AES-256-GCM | Authenticated encryption preventing ciphertext tampering |
 | **Asymmetric Key Wrap** | RSA-OAEP (SHA-256, 2048-bit) | Secure delivery of document AES keys to authorized providers |
@@ -134,6 +134,8 @@ npm run test:integration
 ```
 
 The integration test compiles Solidity, compares both application ABIs and the deployed bytecode hash, then starts a loopback node and API with a temporary SQLite database, synthetic files and disposable wallets. The default uses local mock storage and real Hardhat transactions. To check ciphertext with an offline Kubo daemon on loopback ports 5001 and 8080, set `INTEGRATION_KUBO=true` before running the integration command. If an intentional contract change requires regeneration, compile first and run `node scripts/contractSpec.js --write` from `blockchain/`.
+
+See the [Arbitrum Sepolia guide](docs/arbitrum-sepolia.md) for free test wallets, the read-only RPC check, deployment verification, finality and interrupted transaction recovery. Run `npm run test:finality` in blockchain for local simulation of public network conditions.
 
 For the browser workflow run `npx hardhat node --hostname 127.0.0.1` and, in another terminal also in `blockchain/`, run `npx hardhat run scripts/deploy.js --network localhost`. Keep this node running. Use its printed deployment address in both applications. Set these values in the ignored `backend/.env` file.
 

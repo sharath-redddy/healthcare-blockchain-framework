@@ -1,3 +1,4 @@
+import { realMode } from './services/testNetworks';
 import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import Navbar from './components/Navbar';
@@ -31,7 +32,7 @@ function App() {
   async function registerWallet() {
     try {
       await ensureWalletRole(await networkInfo(), currentUser.walletAddress);
-      window.alert('Wallet role verified on Hardhat.');
+      window.alert('Wallet role verified on the selected network.');
     } catch (err) { window.alert('Registration not confirmed. ' + err.message); }
   }
 
@@ -299,12 +300,12 @@ function App() {
               🟢 Authenticated as <strong>{currentUser.name}</strong> ({currentUser.email || currentUser.role})
             </span>
             <span className="auth-banner-session">
-              {{ mock: 'Mock blockchain demo', offline: 'Blockchain offline', hardhat: 'Local Hardhat', unavailable: 'Blockchain unavailable' }[chainMode]}
+              {{ mock: 'Mock blockchain demo', offline: 'Blockchain offline', hardhat: 'Local Hardhat', arbitrumSepolia: 'Arbitrum Sepolia · Testnet', unavailable: 'Blockchain unavailable' }[chainMode]}
               {{ mock: ' · Mock IPFS', pinata: ' · Pinata IPFS', kubo: ' · Kubo IPFS' }[storage]}
-              {chainMode === 'hardhat' && currentUser.walletAddress && (
+              {realMode(chainMode) && currentUser.walletAddress && (
                 <button className="btn btn-secondary btn-sm" onClick={registerWallet}>Verify wallet role</button>
               )}
-              {' · '}🔒 Argon2id + SQLite Session Active (HttpOnly Cookie Protected)
+              {' · '}🔒 Argon2id Session Active (HttpOnly Cookie Protected)
             </span>
           </div>
         )}

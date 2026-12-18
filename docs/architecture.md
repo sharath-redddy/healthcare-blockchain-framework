@@ -13,12 +13,12 @@ Node.js. Mediates between frontend and blockchain/IPFS; hosts encryption logic a
 **Status:** Zero-dependency core routing via Node.js built-in `http` module. Complete REST API for roles, users, wallet linking, medical record upload, AES-256 envelope encryption, IPFS storage (Pinata, Kubo or mock), patient-signed blockchain access control, RSA-OAEP asymmetric key exchange, authorized provider retrieval & decryption, audit trail logging, and production HTTP security headers.
 
 ### 3. Blockchain Layer — `blockchain/`
-Solidity smart contracts deployed to an Ethereum Layer-2 network (Polygon or Arbitrum). Handles:
+The Solidity contract runs on local Hardhat and supports opt-in deployment to Arbitrum Sepolia. It handles
 - Patient-controlled access grants/revocations
 - Permission verification (`hasAccess`)
 - CID/file references (not the files themselves)
 - Immutable audit log entries (`AccessGranted`, `AccessRevoked`, `RecordAdded`)
-**Status:** `HealthcareRecords.sol` implemented (Module 7) and compiled. Configured for local Hardhat and Polygon Amoy testnet (Module 8). Ethers.js v6 abstraction in backend (`blockchainService.js`) with automatic mock fallback mode for offline/sandbox testing and zero fake successes.
+The backend verifies patient-signed transactions through a read-only RPC. [Arbitrum Sepolia](arbitrum-sepolia.md) requires a verified deployment and finalized transaction evidence. Offline blockchain simulation requires explicit opt-in. A connection failure never enables simulation.
 
 ### 4. Storage Layer — IPFS
 Off-chain storage for **AES-256 encrypted** medical files. Only the resulting CID is referenced on-chain.

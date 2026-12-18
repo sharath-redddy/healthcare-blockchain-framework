@@ -1,3 +1,4 @@
+import { walletError } from '../services/testNetworks';
 import { API_BASE_URL } from './origin';
 import { signOperation } from '../services/web3Service';
 
@@ -29,14 +30,18 @@ export async function finishOperation(body, method, target) {
       await checkOperation(op.id, { cancel: true });
       throw new Error('Wallet request rejected. No confirmation was received.');
     }
-    throw new Error('Transaction not confirmed. Check pending operations before retrying. ' + err.message);
+    throw new Error(walletError(err, op.chainId) + ' Check pending operations before retrying.');
   }
   // Persist the hash immediately. Confirmation is determined by the API,
   // even if the wallet loses its connection while mining.
-  for (let attempt = 0; attempt < 8; attempt++) {
+  const publicChain = op.chainId === 421614;
+  for (let attempt = 0; attempt < (publicChain ? 2 : 8); attempt++) {
     const result = await checkOperation(op.id, { txHash });
     if (result.status === 'confirmed') return result;
+    if (publicChain && result.operation?.txHash) break;
     await new Promise(resolve => setTimeout(resolve, 1200));
   }
-  throw Object.assign(new Error('Transaction pending. Check its status before submitting another request.'), { pending: true });
+  throw Object.assign(new Error(publicChain
+    ? 'Transaction pending. Arbitrum Sepolia finality can take several minutes. Use Check transaction later.'
+    : 'Transaction pending. Check its status before submitting another request.'), { pending: true });
 }
