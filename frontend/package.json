@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:network": "node --test tests/network.test.js"
+    "test:network": "node --test tests/network.test.js",
+    "test:reviewer": "node --test tests/reviewer.test.js"
   },
   "dependencies": {
     "ethers": "^6.13.0",

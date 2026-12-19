@@ -11,6 +11,8 @@ A research-grade full-stack decentralized healthcare framework empowering patien
 
 ---
 
+**[Reviewer Demo](docs/reviewer-demo.md)** — Select Reviewer Demo on the landing page to try all three roles with fictional records, browser encryption and simulated transactions. No login, MetaMask or test ETH is required.
+
 ## 🏛️ System Architecture
 
 ```

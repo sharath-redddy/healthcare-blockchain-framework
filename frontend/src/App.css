@@ -3770,3 +3770,17 @@
 }
 
 
+
+.reviewer-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+  margin-bottom: 2rem;
+  background: var(--gradient-brand-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+}
+.reviewer-entry a { text-decoration: none; }

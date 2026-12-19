@@ -52,6 +52,10 @@ function LandingPortal({ onSelectRole }) {
 
       {/* Role Selection Cards Grid */}
       <section className="portal-selection-section">
+        <div className="reviewer-entry">
+          <a className="portal-btn-primary" href="/reviewer.html">Reviewer Demo →</a>
+          <span>Try all three roles with fictional records. No login or MetaMask required.</span>
+        </div>
         <h2 className="section-heading">Select Your Portal</h2>
         <p className="section-subheading">
           Choose your authorized role to access dedicated healthcare services and records.
