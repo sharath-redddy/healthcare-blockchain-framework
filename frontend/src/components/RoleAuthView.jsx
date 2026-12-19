@@ -26,6 +26,7 @@ function RoleAuthView({
   const [successMsg, setSuccessMsg] = useState(null);
 
   // Form inputs
+  const [invite, setInvite] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -151,6 +152,7 @@ function RoleAuthView({
 
     try {
       const createdUser = await authRegister({
+        invite: invite || undefined,
         name: name.trim(),
         email: email.trim(),
         password,
@@ -565,9 +567,15 @@ function RoleAuthView({
             /* REGISTRATION FORM (PATIENT & DOCTOR)                                */
             /* =================================================================== */
             <form onSubmit={handleRegister} className="auth-interactive-form">
+              {import.meta.env.VITE_HOSTED === 'true' && <div className="auth-input-group">
+                <label className="auth-field-label" htmlFor="invitation">Academic registration code</label>
+                <input id="invitation" type="password" autoComplete="off" required
+                  className="auth-text-input" value={invite} onChange={e => setInvite(e.target.value)} />
+                <small>Use fictional details only. Reviewers can use Reviewer Demo without a code.</small>
+              </div>}
               <div className="auth-input-group">
                 <label className="auth-field-label" htmlFor="reg-name">
-                  Full Legal Name
+                  {import.meta.env.VITE_HOSTED === 'true' ? 'Fictional name' : 'Full Legal Name'}
                 </label>
                 <div className="auth-input-wrapper">
                   <span className="input-affix-icon">👤</span>

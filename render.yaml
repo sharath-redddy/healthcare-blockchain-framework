@@ -1,0 +1,38 @@
+# One manual-deploy service. Set secrets only in Render after live checks.
+services:
+  - type: web
+    name: healthcare-academic-demo
+    runtime: node
+    branch: enhancement/cloud-deployment
+    plan: free
+    autoDeployTrigger: 'off'
+    buildCommand: bash scripts/render-build.sh
+    startCommand: node backend/src/render.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_MOCK_BLOCKCHAIN
+        value: "false"
+      - key: CHAIN_ID
+        value: "421614"
+      - key: IPFS_PROVIDER
+        value: pinata
+      - key: CONTRACT_ADDRESS
+        sync: false
+      - key: DEPLOYMENT_TX_HASH
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MASTER_ENCRYPTION_KEY
+        sync: false
+      - key: REGISTRATION_CODE
+        sync: false
+      - key: PINATA_GATEWAY_URL
+        sync: false
+      - key: PINATA_JWT
+        sync: false
+      - key: PINATA_FREE_PLAN_CONFIRMED
+        sync: false

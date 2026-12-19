@@ -168,7 +168,7 @@ function Demo() {
   return <div className="app-shell"><main className="app-main-content reviewer">
     <header className="review-row">
       <h1>Reviewer Demo</h1>
-      <a href="/">Exit to portals →</a>
+      {import.meta.env.VITE_OFFLINE ? <strong>Offline copy</strong> : <a href="/">Exit to portals →</a>}
     </header>
     <div className="review-banner">
       <strong>Simulated blockchain · Fictional accounts · No wallet or IPFS</strong>

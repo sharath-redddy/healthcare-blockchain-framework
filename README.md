@@ -169,6 +169,10 @@ Set `VITE_CHAIN_ID=31337` and `VITE_CONTRACT_ADDRESS=<same local deployment addr
 
 ---
 
+## Academic cloud deployment
+
+The [Render Free runbook](docs/render-free.md) covers the single-service build, external verification, free-tier limits, offline reviewer and rollback. Local development keeps its existing configuration.
+
 ## Local measurements and automation
 
 See the [benchmark report, comparison charts and raw samples](benchmarks/README.md) and the [GitHub Actions regression workflow](.github/workflows/blockchain-tests.yml). The suite uses offline Kubo, local Hardhat and disposable databases. Live probes are opt-in and excluded from automation.

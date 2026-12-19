@@ -55,6 +55,8 @@ function LandingPortal({ onSelectRole }) {
         <div className="reviewer-entry">
           <a className="portal-btn-primary" href="/reviewer.html">Reviewer Demo →</a>
           <span>Try all three roles with fictional records. No login or MetaMask required.</span>
+          {import.meta.env.VITE_HOSTED === 'true' &&
+            <a href="/reviewer-offline.html" download>Save offline demo</a>}
         </div>
         <h2 className="section-heading">Select Your Portal</h2>
         <p className="section-subheading">

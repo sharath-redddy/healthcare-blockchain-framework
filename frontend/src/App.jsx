@@ -274,6 +274,9 @@ function App() {
 
   return (
     <div className="app-shell">
+      {import.meta.env.VITE_HOSTED === 'true' && <div className="portal-selection-section">
+        Academic testnet · Use only synthetic records and dedicated test wallets
+      </div>}
       <Navbar
         currentUser={currentUser}
         activeSubTab={activeSubTab}

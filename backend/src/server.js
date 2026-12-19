@@ -93,12 +93,13 @@ function sendBinary(res, { statusCode, filename, buffer, mimeType }) {
   res.end(buffer);
 }
 
-function createServer({ deliverReset } = {}) {
+function createServer({ deliverReset, site } = {}) {
   const guard = createGuard();
   return http.createServer({ requestTimeout: 30000, headersTimeout: 15000 }, async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       const { pathname } = url;
+      if (site?.serve(req, res, pathname)) return;
       const denied = guard(req, res, pathname);
       if (denied) return sendJson(res, denied);
       if (req.method === 'OPTIONS') {
@@ -108,6 +109,10 @@ function createServer({ deliverReset } = {}) {
       // ---- Module 16: Authentication & Session Routes ----
       if (req.method === 'POST' && pathname === '/api/auth/register') {
         const payload = await readJsonBody(req);
+        if (site && !site.invited(payload.invite)) {
+          return sendJson(res, { statusCode: 403, body: { error: 'Academic registration code required.' } });
+        }
+        delete payload.invite;
         return sendJson(res, await authRoutes.register(payload), req);
       }
 
@@ -126,7 +131,7 @@ function createServer({ deliverReset } = {}) {
 
       if (req.method === 'POST' && pathname === '/api/auth/bootstrap-admin') {
         const payload = await readJsonBody(req);
-        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
+        if (site || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
           return sendJson(res, { statusCode: 403, body: { error: 'Local setup only.' } });
         }
         return sendJson(res, await authRoutes.bootstrapAdmin(payload), req);

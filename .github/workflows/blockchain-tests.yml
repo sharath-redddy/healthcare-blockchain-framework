@@ -67,3 +67,11 @@ jobs:
           export CHROMIUM_PATH
           (cd frontend && node tests/reviewer.browser.js)
           node scripts/portals.cjs
+      - name: Hosted build, HTTP protections and offline reviewer
+        run: |
+          (cd frontend && VITE_HOSTED=true VITE_CHAIN_ID=421614 VITE_CONTRACT_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3 npm run build && node offline.mjs)
+          node --test backend/src/tests/hosted.test.js
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          CHROMIUM_PATH=$(command -v google-chrome)
+          export CHROMIUM_PATH
+          node scripts/offline-smoke.cjs

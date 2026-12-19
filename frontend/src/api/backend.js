@@ -302,12 +302,12 @@ export async function adminLinkWallet({ adminId, walletAddress }) {
 // Module 16: Authentication & Identity Security Endpoints
 // ---------------------------------------------------------------------
 
-export async function authRegister({ name, email, password, role }) {
+export async function authRegister({ name, email, password, role, invite }) {
   const res = await apiFetch(`${API_BASE_URL}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ name, email, password, role }),
+    body: JSON.stringify({ name, email, password, role, invite }),
   });
   const body = await res.json();
   if (!res.ok) {
