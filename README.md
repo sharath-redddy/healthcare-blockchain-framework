@@ -169,6 +169,10 @@ Set `VITE_CHAIN_ID=31337` and `VITE_CONTRACT_ADDRESS=<same local deployment addr
 
 ---
 
+## Local measurements and automation
+
+See the [benchmark report, comparison charts and raw samples](benchmarks/README.md) and the [GitHub Actions regression workflow](.github/workflows/blockchain-tests.yml). The suite uses offline Kubo, local Hardhat and disposable databases. Live probes are opt-in and excluded from automation.
+
 ## 🧪 Test Coverage (21 backend suites plus security regressions)
 
 Run `npm test` in `backend/` for all 21 suites and the security regressions. Coverage includes

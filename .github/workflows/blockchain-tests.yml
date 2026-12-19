@@ -1,40 +1,69 @@
-﻿name: Blockchain Tests
-
+name: Healthcare regression
 on:
   push:
-    paths:
-      - "blockchain/**"
-      - ".github/workflows/blockchain-tests.yml"
+    branches: [enhancement/cloud-deployment, main]
   pull_request:
-    paths:
-      - "blockchain/**"
-      - ".github/workflows/blockchain-tests.yml"
+    branches: [enhancement/cloud-deployment, main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+concurrency:
+  group: healthcare-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  blockchain-tests:
-    runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: blockchain
-
+  regression:
+    # Same-repository enhancement pushes already test this exact branch.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.head_ref != 'enhancement/cloud-deployment'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: blockchain/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Compile contracts
-        run: npx hardhat compile
-
-      - name: Run Solidity tests
-        run: npx hardhat test
+          cache-dependency-path: |
+            backend/package-lock.json
+            blockchain/package-lock.json
+            frontend/package-lock.json
+      - name: Install locked dependencies and audit production packages
+        run: |
+          for package in backend blockchain frontend; do
+            (cd "$package" && npm ci --no-audit && npm audit --omit=dev --audit-level=moderate)
+          done
+      - name: Compile Solidity and verify both ABI specifications
+        working-directory: blockchain
+        run: |
+          npm run compile
+          node scripts/contractSpec.js
+      - name: Verify recorded benchmark statistics and live-probe lockout
+        run: node benchmarks/check.cjs
+      - name: Prepare pinned Kubo and runner PostgreSQL
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 2 --max-time 120 -o kubo.tgz https://github.com/ipfs/kubo/releases/download/v0.43.2/kubo_v0.43.2_linux-amd64.tar.gz
+          echo '94b3199660350530438be8bebf51e1e995d0bfae57184294c2f35b9a128378ca  kubo.tgz' | sha256sum -c -
+          tar xzf kubo.tgz kubo/ipfs
+          echo "$PWD/kubo" >> "$GITHUB_PATH"
+          dirname "$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)" >> "$GITHUB_PATH"
+      - name: SQLite, PostgreSQL, security, recovery, IPFS, Solidity and Hardhat finality
+        run: bash scripts/with-postgres.sh bash scripts/with-kubo.sh bash scripts/regression.sh
+      - name: Frontend lint, wallet, reviewer and production build
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm run test:network
+          npm run test:reviewer
+          npm run build
+      - name: Chromium smoke tests for reviewer isolation and full portals
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          CHROMIUM_PATH=$(command -v google-chrome)
+          export CHROMIUM_PATH
+          (cd frontend && node tests/reviewer.browser.js)
+          node scripts/portals.cjs
