@@ -27,6 +27,33 @@ async function network() {
   check(keccak256(await rpc.getCode(address)) === spec.runtimeHash, 'contract mismatch');
   stage = previous;
 }
+// Free instances can sleep during finality waits. Retry only a public GET.
+async function ready() {
+  stage = 'hosted API readiness';
+  for (let i = 0; i < 5; i++) {
+    let response;
+    try {
+      response = await fetch(origin + '/api/roles', {
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30000),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        check(['PATIENT','DOCTOR'].every(role => data.roles?.includes(role)), 'unexpected API');
+        return;
+      }
+      await response.body?.cancel();
+      check([502,503,504].includes(response.status), 'HTTP ' + response.status);
+    } catch (err) {
+      if (err instanceof TestStop || (err.name !== 'TimeoutError' &&
+          !['ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(err.cause?.code))) throw err;
+    }
+    if (i < 4) {
+      console.log('Waiting for hosted API. Retrying public readiness check in 10 seconds.');
+      await sleep(10000);
+    }
+  }
+  check(false, 'hosted API unavailable');
+}
 async function api(actor, route, body, allowed = [200]) {
   stage = route.split('/').slice(0, 2).join('/');
   const form = body instanceof FormData;
@@ -92,6 +119,7 @@ async function main() {
     check(j.started || balance >= parseEther('0.0008'), 'use the free faucet on Arbitrum Sepolia');
     j.started = true; save();
   }
+  await ready();
   for (const p of actors) {
     const account = { name:'Synthetic ' + p.label, role:p.role, email:p.email, password:p.password };
     if (!j[p.label]) {
@@ -135,6 +163,7 @@ async function main() {
     return receipt.blockNumber;
   }
   async function refreshSessions() {
+    await ready();
     // Only authenticate when resuming work. Do not keep Render awake while waiting.
     for (const p of actors) {
       const active = await api(p,'auth/me',undefined,[200,401]);
