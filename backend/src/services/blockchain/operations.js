@@ -88,16 +88,10 @@ async function validateRole(address, role) {
     const rpc = await chain.checkNetwork();
     const contract = chain.getContract();
     if (Number(await contract.getRole(address)) !== roles[role]) return denied;
-    // Roles are immutable. Locate the first registration using bounded
-    // historical reads rather than requesting the entire chain's logs.
-    let from = ARBITRUM ? await chain.verifyDeployment(rpc) : 0;
-    let to = await rpc.getBlockNumber();
-    while (ARBITRUM && to - from >= 2000) {
-      const mid = Math.floor((from + to) / 2);
-      if (Number(await contract.getRole(address, { blockTag: mid })) === 0) from = mid + 1;
-      else to = mid;
-    }
-    const logs = await contract.queryFilter(contract.filters[name + 'Registered'](address), from, to);
+    // Registration is immutable. The public node retains indexed events but
+    // can prune historical contract state, so avoid historical getRole calls.
+    const from = ARBITRUM ? await chain.verifyDeployment(rpc) : 0;
+    const logs = await contract.queryFilter(contract.filters[name + 'Registered'](address), from, 'latest');
     if (logs.length !== 1) return denied;
     const [log] = logs;
     const [tx, receipt, block] = await Promise.all([log.getTransaction(), log.getTransactionReceipt(), log.getBlock()]);

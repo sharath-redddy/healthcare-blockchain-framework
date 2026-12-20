@@ -15,6 +15,11 @@ async function fixture(upstream) {
         call.params[0] = state.height === null ? 'latest' : '0x' + state.height.toString(16);
       }
       res.setHeader('Content-Type', 'application/json');
+      if (state.prunedBefore && call.method === 'eth_call' &&
+          Number(call.params[1]) < state.prunedBefore) {
+        return res.end(JSON.stringify({ id: call.id, jsonrpc: '2.0',
+          error: { code: -32000, message: 'Historical state unavailable' } }));
+      }
       if (state.outage) return res.end(JSON.stringify({
         id: call.id, jsonrpc: '2.0', error: { code: -32000, message: 'Simulated outage' },
       }));

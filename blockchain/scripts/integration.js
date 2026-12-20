@@ -115,6 +115,11 @@ async function run() {
     const method = role === 'PATIENT' ? 'registerPatient' : 'registerDoctor';
     await (await contract.connect(wallet)[method]()).wait();
     const account = { name, role, email: name + '@example.invalid', password: 'Xy7!' + randomBytes(16).toString('hex') };
+    if (finality && name === 'patientA') {
+      // Exercise an old registration after intermediate state has been pruned.
+      await rpc.send('hardhat_mine', ['0x1000']);
+      proxy.prunedBefore = await rpc.getBlockNumber();
+    }
     await request(null, 'auth/register', account, 201);
     const { user, cookie } = await request(null, 'auth/login', account);
     const actor = { ...user, cookie, wallet };
