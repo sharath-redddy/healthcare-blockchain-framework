@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHmac } = require('node:crypto');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { Wallet, Contract, JsonRpcProvider, keccak256, parseEther } = require('ethers');
+if (process.platform === 'win32') require('node:dns').setDefaultResultOrder('ipv4first');
+const { Wallet, Contract, FetchRequest, JsonRpcProvider, keccak256, parseEther } = require('ethers');
 const spec = require('../../backend/src/constants/contract.json');
 const origin = 'https://healthcare-academic-demo-79kr.onrender.com';
 const address = '0x2604c7EF3FE6605086ca1Ae1b00dc75335dd1efe';
@@ -12,12 +13,19 @@ const endpoint = 'https://sepolia-rollup.arbitrum.io/rpc';
 const chainId = 421614;
 const [step, dir] = process.argv.slice(2);
 let stage = 'initialization';
-function check(value, reason) { if (!value) throw new Error('STOP ' + reason); }
-const rpc = new JsonRpcProvider(endpoint, chainId, { batchMaxCount: 1, cacheTimeout: -1 });
+class TestStop extends Error {}
+function check(value, reason) { if (!value) throw new TestStop('STOP ' + reason); }
+const connection = new FetchRequest(endpoint);
+connection.timeout = 20000;
+const rpc = new JsonRpcProvider(connection, chainId, { batchMaxCount: 1, cacheTimeout: -1 });
 const contract = new Contract(address, spec.abi, rpc);
 async function network() {
-  check(Number(await rpc.send('eth_chainId', [])) === chainId &&
-    keccak256(await rpc.getCode(address)) === spec.runtimeHash, 'chain or contract mismatch');
+  const previous = stage;
+  stage = 'Arbitrum RPC chain ID';
+  check(Number(await rpc.send('eth_chainId', [])) === chainId, 'wrong network');
+  stage = 'deployed contract code';
+  check(keccak256(await rpc.getCode(address)) === spec.runtimeHash, 'contract mismatch');
+  stage = previous;
 }
 async function api(actor, route, body, allowed = [200]) {
   stage = route.split('/').slice(0, 2).join('/');
@@ -39,8 +47,18 @@ async function api(actor, route, body, allowed = [200]) {
 }
 async function main() {
   check(['prepare', 'run', 'recover'].includes(step) && !process.env.CI, 'Windows interactive test only');
-  const { seed, invite } = JSON.parse(fs.readFileSync(0, 'utf8'));
-  check(Buffer.from(seed, 'base64').length === 32, 'test state');
+  stage = 'PowerShell input';
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    check(input.length <= 2048, 'unexpected input size');
+  }
+  const { seed, invite } = JSON.parse(input.trim());
+  stage = 'Windows test key';
+  check(typeof seed === 'string' && Buffer.from(seed, 'base64').toString('base64') === seed &&
+    Buffer.from(seed, 'base64').length === 32, 'test state');
+  stage = 'test wallet derivation';
   const derive = label => createHmac('sha256', Buffer.from(seed, 'base64')).update(label).digest('hex');
   const actors = ['PatientA','PatientB','DoctorA','DoctorB'].map((label,i) => {
     const wallet = new Wallet('0x' + derive('wallet-' + label), rpc);
@@ -50,6 +68,7 @@ async function main() {
       note: 'SYNTHETIC ONLY ' + label + ' ' + derive('fixture-' + label).slice(0,16) };
   });
   const [a,b,x,y] = actors;
+  stage = 'local journal';
   const file = path.join(dir, 'journal.json');
   const j = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')) : { owner:a.wallet.address };
   check(j.owner === a.wallet.address, 'wrong journal');
@@ -58,6 +77,7 @@ async function main() {
     fs.renameSync(file + '.tmp', file);
   }
   await network();
+  stage = 'test balance';
   const balance = await rpc.getBalance(a.wallet.address);
   console.log('Arbitrum Sepolia only. Synthetic Patient A public address:', a.wallet.address);
   console.log('Test balance (wei)', String(balance));
@@ -65,6 +85,7 @@ async function main() {
     console.log('PASS verified RPC network and contract runtime. No transactions sent.');
     return;
   }
+  stage = 'test authorization';
   if (step === 'recover') check(j.finished, 'complete the initial run before recovery');
   if (step === 'run') {
     check(/^[a-zA-Z0-9_-]{32,128}$/.test(invite), 'invalid registration code format');
@@ -237,6 +258,15 @@ async function main() {
   console.log(step==='run'?'PASS initial checks. Ready for Render restart.':'PASS recovery checks.');
 }
 main().catch(e=>{
-  console.error('Stopped at',stage,e.message?.startsWith('STOP ')?e.message:'Check service connectivity and transaction status.');
+  // Never forward raw errors: JSON snippets, request bodies and headers can contain secrets.
+  const safeCodes = new Set(['EACCES','ENOENT','EPERM','EAGAIN','ENOTFOUND','EAI_AGAIN',
+    'ETIMEDOUT','ECONNRESET','ECONNREFUSED','ENETUNREACH','EHOSTUNREACH','TIMEOUT',
+    'CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE','SELF_SIGNED_CERT_IN_CHAIN',
+    'UNABLE_TO_GET_ISSUER_CERT_LOCALLY','ERR_TLS_CERT_ALTNAME_INVALID',
+    'NETWORK_ERROR','SERVER_ERROR','BAD_DATA','UNKNOWN_ERROR','INSUFFICIENT_FUNDS']);
+  const code = [e?.cause?.code,e?.info?.error?.code,e?.code].find(c => safeCodes.has(c));
+  const reason = e instanceof TestStop ? e.message : e instanceof SyntaxError ? 'Invalid JSON' :
+    code || (e?.name === 'TimeoutError' ? 'TIMEOUT' : 'Unexpected failure');
+  console.error('Stopped at',stage,reason);
   process.exitCode=1;
 }).finally(()=>rpc.destroy());
