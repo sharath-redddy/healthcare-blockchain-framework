@@ -146,8 +146,21 @@ async function main() {
   }
   async function finalized(height) {
     stage = 'testnet finality';
+    let failures = 0;
     for (let i=0; i<80; i++) {
-      if ((await rpc.getBlock('finalized')).number >= height) return refreshSessions();
+      let block;
+      try {
+        block = await rpc.getBlock('finalized');
+        failures = 0;
+      } catch (err) {
+        const transient = ['ECONNRESET','ETIMEDOUT','EAI_AGAIN','TIMEOUT','ECONNREFUSED'];
+        if (![err.code, err.cause?.code, err.info?.error?.code].some(c => transient.includes(c))
+            || ++failures > 5) throw err;
+        console.log('Finality read interrupted. Retrying in 30 seconds.', failures, '/ 5');
+        await sleep(30000);
+        continue;
+      }
+      if (block && block.number >= height) return refreshSessions();
       if (i % 5 === 0) console.log('Waiting for finalized block', height);
       await sleep(30000);
     }
